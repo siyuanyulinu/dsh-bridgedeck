@@ -1,18 +1,19 @@
-# P2 验收记录（主机侧：engine + 10 工具 + 控制台数据接口）
+# P2 验收记录（主机侧 engine + 只读工具 + 控制台；含 P2b 前端 7 视图）
 
 > 生成时间：2026-12-07
 > 环境：Windows，Node v24.20.0，Python 3.11.9（对照用的原版 BridgeDeck），SQLite 3.53.4（FTS5）
-> 本轮范围：**engine 移植 + 5 个只读工具 + 控制台数据接口 + 设置接口**；
-> 面板前端（7 视图 React 组件）与 P3 脚本**尚未开始**，见 §6。
+> 范围：P2a = engine 移植 + 5 个只读工具 + 控制台数据接口 + 设置接口；
+> P2b = `main` 独占面板（左侧竖向导航 + 7 个中文视图）+ `sidebar.panellist` 入口 + 设置页配置区 + 组件测试 + 静态预览截图。
+> P3（安装/回滚脚本 + 开源收口 + 路径脱敏）未开始。
 
 ## 0. 自动化测试
 
 ```text
 $ npm run test:sandboxed
-ℹ tests 66
-ℹ pass 66
+ℹ tests 80
+ℹ pass 80
 ℹ fail 0
-ℹ duration_ms 1157.33
+ℹ duration_ms 1152.5
 ```
 
 | 测试文件 | 覆盖 |
@@ -91,20 +92,73 @@ GET  config · POST config（写 <dataDir>/settings.json，下次启动生效）
 原 Python 版的血缘基于 codex-bridge 任务目录扫描与产物引用正则，**图模型是重写的**，因此这里不做逐行等价承诺，
 只在 P2-ACCEPTANCE 与 SKILL 里写明口径。
 
-## 6. 未完成（P2 剩余 / P3）
+## 6. P2b：前端 7 视图 + 组件测试 + 静态预览
 
-| 项 | 状态 | 说明 |
+### 6.1 注册形态（依据本机 0.2.2-rc.5 的真实用法）
+
+```js
+ctx.slots.inject('main', function* () {
+  yield ctx.slots.register({ name: 'main', key: 'bridgedeck', order: 90, children: {} }, BridgeDeckPanel)
+})
+ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'bridgedeck', label: () => 'BridgeDeck 控制台' }, PanelListEntry))
+ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'bridgedeck', label: () => 'BridgeDeck' }, SettingsSection))
+```
+
+三个槽位各自 `try/catch`：某个宿主没提供该槽位时只记一条 warning，不影响其它入口。
+
+### 6.2 七个视图（左侧竖向导航 + 右内容区，全中文）
+
+| 视图 | 内容 | 数据来源 |
 |---|---|---|
-| `main` 全屏控制台面板（7 视图） | **未开始** | 数据接口已全部就绪，前端按真实槽位/主题令牌写，需要单独一轮 |
-| `sidebar.panellist` 入口 | **未开始** | 与面板同批 |
-| 设置页 `dataDir` / `targetCwdAllowlist` 可视化入口 | 接口就绪，UI 未开始 | 后端 `GET/POST /bridgedeck/api/config` 已可测 |
-| 装机实测 | 按要求不做 | 留到 P3 由用户手动退出 DSH 后执行 |
-| P3 install-local / rollback + 路径脱敏 | 未开始 | 已记入待办（`docs/API-FINDINGS.md` 第 3 行的本机路径要脱敏） |
+| ① 任务总览 | 任务总数/成功/失败/项目 四张卡 + 最近派单表 + 项目分布 | `summary` |
+| ② 接入指引 | 服务地址、数据目录、存储引擎、白名单；可复制的 MCP 配置与两条 curl 模板；**明确写着页面只读、派单走 51688** | `health` + `config` |
+| ③ 两轮 Diff | 选择两轮 → 计数卡 + 路径/类型/左右值/Δ 表 + Markdown unified diff | `tasks` + `diff` |
+| ④ 指标演化 | 指标选择器 + 最新值/变化/中位数·MAD/异常点 四卡 + 序列表 + 异常雷达 | `metrics` + `series` |
+| ⑤ 回归门禁 | 项目选择 + 最新结论/通过率/规则数 三卡 + 规则表（含删除）+ 门禁矩阵 + 新增规则表单 | `projects` + `gate` + `rules` |
+| ⑥ 血缘与雷达 | 节点统计 + 热点产物 + 轮次链 + 每个指标的异常点 | `lineage` |
+| ⑦ 全文检索 | 关键词输入（回车/按钮）+ 命中表 | `search` |
 
-## 7. 复现命令
+设置页配置区（`settings.section`）：`dataDir` 与 `targetCwdAllowlist` 的可视化编辑，保存写 `<dataDir>/settings.json`、**下次启动生效**。
+
+### 6.3 组件测试（`tests/client.test.mjs`，14 条）
+
+不依赖 DOM：用 `tests/helpers/client-harness.mjs` 的最小 React（createElement/useState/useEffect）+ 假模块加载器把 `src/client.js` 真跑起来，再对渲染树断言。
+
+覆盖：三个槽位注册与参数、API 相对路径、`request` 成功/失败/错误码、7 个视图的关键文案与结构（表格/输入框/数字）、
+`data=null` 与 `error` 两种退化态不白屏、面板壳 7 个中文导航项、设置区字段。
+
+### 6.4 静态预览
+
+```text
+$ npm run preview        # → docs/preview/panel-preview.html
+```
+
+`tests/preview.mjs` 用**同一份组件**（不是另写一套 HTML）渲染出静态页，再由 headless Chrome 截图：
+
+- [docs/preview/panel-preview.html](preview/panel-preview.html) —— 可直接用浏览器打开
+- [docs/preview/panel-preview.png](preview/panel-preview.png) —— 1240×3760 长图，7 个视图依次平铺
+
+**诚实标注**：这是"组件真实渲染 + 合成数据"的静态预览，**不是装机截图**；真实运行时一个视图占满内容区，
+这里为了让一张图看全 7 个视图，把它们顺序平铺在一个页面里。
+
+### 6.5 有意保留的偏离
+
+- **文案硬编码中文**，没有接 Client locale 服务。理由：本插件按需求就是单一中文界面；多语言化只需把文案抽到 `locale/*.json`，不影响结构。这是与"UI 文本走 locale 服务"惯例的已知偏离。
+- **页面不提供派单/取消**（按拍板）：同源页面接口没有鉴权，开放写操作等于给任何脚本一个驱动 agent 的入口。派单统一走带 Bearer token 的 51688。
+
+## 7. 未完成（P3）
+
+| 项 | 状态 |
+|---|---|
+| 装机实测（装进真实 profile 看面板） | 按要求不做，留到 P3 由用户手动退出 DSH 后执行 |
+| `install-local` / `rollback-local` 脚本 | 未开始 |
+| 开源收口（README 收尾、路径脱敏、发布检查） | 未开始；`docs/API-FINDINGS.md` 第 3 行的本机路径要脱敏 |
+
+## 8. 复现命令
 
 ```powershell
-npm run test:sandboxed                     # 66 条
+npm run test:sandboxed                     # 80 条
+npm run preview                            # 生成静态预览 HTML
 <venv-python> tests/py-fixtures/gen.py <python版 backend 目录>   # 重生成对照夹具
 npm run demo                               # 起 51688 演示服务（mock 执行器）
 node tests/smoke.mjs http://127.0.0.1:51688 <token>             # 真 MCP 客户端冒烟

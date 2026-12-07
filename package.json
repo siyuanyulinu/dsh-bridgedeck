@@ -1,11 +1,12 @@
 {
   "name": "dsh-bridgedeck",
-  "version": "0.2.0",
-  "description": "BridgeDeck 原生 DSH 插件：外部 AI 通过 MCP/HTTP/SSE 直连派单到 DSH 隔离会话，内置两轮 Diff、回归门禁、指标演化与血缘雷达。",
+  "version": "0.3.0",
+  "description": "BridgeDeck 原生 DSH 插件：外部 AI 通过 MCP/HTTP/SSE 直连派单到 DSH 隔离会话，内置全中文控制台（任务总览 / 两轮 Diff / 指标演化 / 回归门禁 / 血缘雷达 / 全文检索）。",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
+    "./client": "./src/client.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
@@ -27,7 +28,8 @@
     "test": "node --test \"tests/*.test.mjs\"",
     "test:sandboxed": "node --test --test-isolation=none --test-force-exit \"tests/*.test.mjs\"",
     "smoke": "node tests/smoke.mjs",
-    "demo": "node tests/demo-server.mjs --port 51688"
+    "demo": "node tests/demo-server.mjs --port 51688",
+    "preview": "node tests/preview.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0"
@@ -53,6 +55,13 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   }
 }

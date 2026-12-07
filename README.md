@@ -3,9 +3,11 @@
 原生 DeepSeek Harness（DSH / Cordis）插件：**把外部 AI 的派单直连到 DSH 的隔离会话**，
 提供 MCP（Streamable HTTP）与 HTTP/SSE 两条通道，**零文件桥、零看门狗**。
 
-> 状态：**P1 已交付**（直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论）；
-> **P2 主机侧已交付**（engine 移植 + 5 个只读工具 + 控制台数据接口 + 设置接口，见 [docs/P2-ACCEPTANCE.md](docs/P2-ACCEPTANCE.md)）；
-> **P2 前端（`main` 全屏控制台 7 视图 + `sidebar.panellist` 入口）尚未开始**；P3（安装/回滚脚本 + 开源收口 + 路径脱敏）未开始。
+> 状态：**P1 / P2 已交付**。P1 = 直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论；
+> P2 = engine（Diff / 门禁 / 指标演化 / 血缘雷达，带 Python 等价对照）+ 5 个只读工具 + 控制台数据接口 +
+> **`main` 全屏控制台（7 个中文视图）与设置页**。P3（安装/回滚脚本 + 开源收口 + 路径脱敏）未开始。
+>
+> 静态预览：[docs/preview/panel-preview.png](docs/preview/panel-preview.png)（组件真实渲染 + 合成数据，非装机截图）。
 
 ## 它解决什么
 
@@ -82,6 +84,15 @@ GET  config · POST config（写 <dataDir>/settings.json，下次启动生效）
 为什么不用 51688：桌面版页面跑在 `dsh-app://app/`，Electron 会把非静态路径转发给 Host，**同源相对路径**才是通的路；
 51688 留给外部 MCP/HTTP 客户端，两边各自有各自的安全边界。
 
+## 控制台（`main` 全屏面板）
+
+左侧竖向导航 + 右侧内容区，全中文 7 个视图：**任务总览 · 接入指引 · 两轮 Diff · 指标演化 · 回归门禁 · 血缘与雷达 · 全文检索**。
+侧边栏有独立入口（`sidebar.panellist`），设置页有 `dataDir` / `targetCwdAllowlist` 的配置区（`settings.section`）。
+
+- 只读观测 + 规则管理 + 设置；**页面不派单**，派单走带 token 的 51688（见「接入指引」里的可复制模板）。
+- 样式只用宿主主题令牌（`--dsw-alias-*`，带兜底值），不 import 任何宿主 UI 包，不写 DOM。
+- 预览：[docs/preview/panel-preview.png](docs/preview/panel-preview.png)。
+
 ## 数据模型
 
 - `tasks`：派单任务（id / title / prompt / status / project / parent_task_id / target_cwd / session_id / timestamps / result_md / result_json / error）
@@ -115,8 +126,10 @@ MCP 相关测试会从本机 DSH 安装目录/profile 解析 `@modelcontextproto
    但插件 API 没有注册顶层独立应用的能力，也做不到让这些会话在用户侧边栏里完全隐身。
 2. **没有会话删除 API**：卸载时只能清服务、数据目录与配置；已产生的派单会话日志会留在 `BridgeDeck` 分组里，需要时由用户归档。
 3. **MCP 的 `bridgedeck_stream` 是游标长轮询**，不是服务端推送；真正的推送走 SSE `/api/events/<task_id>`。
-4. **P2 的 UI 还没做**：本轮交付的是控制台**数据接口**与 engine；`main` 面板、`panellist` 入口、设置页可视化在下一轮。
-5. **血缘与异常雷达的口径是重写的**：节点=任务、边=父任务/轮次链/共享产物；异常用中位数+MAD 的稳健 z。
+4. **控制台是只读观测台**：能看任务、跑门禁、改规则与设置，但**不在页面里派单**（同源页面没有鉴权）。
+   派单统一走带 Bearer token 的 51688。
+5. **面板文案硬编码中文**，没有接 Client locale 服务（本插件按需求就是单一中文界面；多语言化只需抽 `locale/*.json`）。
+6. **血缘与异常雷达的口径是重写的**：节点=任务、边=父任务/轮次链/共享产物；异常用中位数+MAD 的稳健 z。
    原 Python 版基于 codex-bridge 目录扫描与产物引用正则，两者不做逐行等价承诺（Diff 与门禁是逐字段等价的，见 `docs/P2-ACCEPTANCE.md`）。
 
 ## 版本锚点
