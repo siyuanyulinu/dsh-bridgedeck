@@ -2,13 +2,15 @@
 // 这一层不触碰任何 DSH 全局钩子，只在 ctx.effect 里持有自己的生命周期。
 import os from 'node:os'
 import path from 'node:path'
-import { createCwdResolver, ensureRuntimeDirs, resolveConfig } from './config.js'
+import { createCwdResolver, resolveRuntimeConfig } from './config.js'
 import { openStore } from './store/db.js'
 import { createRunner } from './runner/queue.js'
 import { createDshExecutor } from './runner/executor.js'
 import { createApiServer } from './server/http.js'
+import { createQueries } from './engine/queries.js'
+import { createUiRouter } from './server/ui-router.js'
 
-export const VERSION = '0.1.0'
+export const VERSION = '0.2.0'
 
 /**
  * @param {object} options
@@ -24,7 +26,7 @@ export function createRuntime({
   homeDir = os.homedir(),
   isWritable,
 } = {}) {
-  const cfg = ensureRuntimeDirs(resolveConfig(config, { cwd, homeDir, isWritable }))
+  const cfg = resolveRuntimeConfig(config, { cwd, homeDir, isWritable })
   const store = openStore({ file: path.join(cfg.dataDir, 'bridgedeck.db'), logger })
   const exec = executor ?? createDshExecutor({ ctx, logger })
   const runner = createRunner({
@@ -38,7 +40,9 @@ export function createRuntime({
   })
   runner.engineInfo = { store: store.engine, fts: Boolean(store.fts), executor: exec.kind ?? 'dsh' }
 
-  const api = createApiServer({ runner, cfg, logger, version })
+  const queries = createQueries({ store, runner })
+  const api = createApiServer({ runner, cfg, logger, version, queries })
+  const uiRouter = createUiRouter({ queries, runner, cfg, version, logger })
   let started = false
   let workspace = null
 
@@ -72,6 +76,8 @@ export function createRuntime({
     store,
     runner,
     api,
+    queries,
+    uiRouter,
     get workspace() { return workspace },
     start,
     stop,

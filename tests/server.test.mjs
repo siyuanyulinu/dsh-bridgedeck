@@ -168,7 +168,9 @@ test('MCP：真客户端握手 + 5 个工具 + 派单', async (t) => {
     const listed = await client.listTools()
     const names = listed.tools.map((tool) => tool.name).sort()
     assert.deepEqual(names, [
-      'bridgedeck_cancel', 'bridgedeck_dispatch', 'bridgedeck_status', 'bridgedeck_stream', 'bridgedeck_wait_result',
+      'bridgedeck_cancel', 'bridgedeck_check_rules', 'bridgedeck_diff', 'bridgedeck_dispatch',
+      'bridgedeck_lineage', 'bridgedeck_search', 'bridgedeck_series', 'bridgedeck_status',
+      'bridgedeck_stream', 'bridgedeck_wait_result',
     ])
 
     const called = await client.callTool({ name: 'bridgedeck_dispatch', arguments: { prompt: 'MCP 派单测试', wait_ms: 5000 } })
@@ -181,6 +183,14 @@ test('MCP：真客户端握手 + 5 个工具 + 派单', async (t) => {
     const result = JSON.parse(waited.content[0].text)
     assert.equal(result.status, 'succeeded')
     assert.match(result.markdown, /MCP 派单测试/)
+
+    // 只读查询工具：检索 / 血缘 / 门禁（空项目 → nodata）
+    const searched = JSON.parse((await client.callTool({ name: 'bridgedeck_search', arguments: { q: 'MCP 派单测试' } })).content[0].text)
+    assert.ok(searched.tasks.length >= 1)
+    const lineage = JSON.parse((await client.callTool({ name: 'bridgedeck_lineage', arguments: {} })).content[0].text)
+    assert.ok(lineage.nodes.length >= 1)
+    const gate = JSON.parse((await client.callTool({ name: 'bridgedeck_check_rules', arguments: { project: 'none' } })).content[0].text)
+    assert.equal(gate.latestOverall, 'nodata')
   } finally {
     await client.close().catch(() => {})
   }

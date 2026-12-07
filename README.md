@@ -3,9 +3,9 @@
 原生 DeepSeek Harness（DSH / Cordis）插件：**把外部 AI 的派单直连到 DSH 的隔离会话**，
 提供 MCP（Streamable HTTP）与 HTTP/SSE 两条通道，**零文件桥、零看门狗**。
 
-> 状态：**P1 已交付**（直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论）。
-> P2（内嵌全中文控制台：任务总览 / 派单台 / 两轮 Diff / 指标演化 / 回归门禁 / 血缘与异常雷达 / 全文检索）与
-> P3（开源发布收口 + 安装/回滚脚本）尚未开始，见文末「路线图」。
+> 状态：**P1 已交付**（直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论）；
+> **P2 主机侧已交付**（engine 移植 + 5 个只读工具 + 控制台数据接口 + 设置接口，见 [docs/P2-ACCEPTANCE.md](docs/P2-ACCEPTANCE.md)）；
+> **P2 前端（`main` 全屏控制台 7 视图 + `sidebar.panellist` 入口）尚未开始**；P3（安装/回滚脚本 + 开源收口 + 路径脱敏）未开始。
 
 ## 它解决什么
 
@@ -63,8 +63,33 @@ token 在首次启动时自动生成，位置在 `/health` 返回的 `dataDir` �
 
 ## 接口
 
-五个核心工具 / 接口：`bridgedeck_dispatch`、`bridgedeck_status`、`bridgedeck_stream`、`bridgedeck_wait_result`、`bridgedeck_cancel`。
+**派单** 5 个：`bridgedeck_dispatch`、`bridgedeck_status`、`bridgedeck_stream`、`bridgedeck_wait_result`、`bridgedeck_cancel`。
+**只读查询** 5 个：`bridgedeck_search`、`bridgedeck_diff`、`bridgedeck_series`、`bridgedeck_check_rules`、`bridgedeck_lineage`。
+
 MCP 接入、HTTP 降级调用、事件词表、错误码都在 [SKILL.md](skills/dsh-bridgedeck/SKILL.md) 里，可直接交给外部 AI 使用。
+
+### 控制台数据接口（同源，挂 DSH 自己的 webServer）
+
+前缀 `/bridgedeck/api`，只做查询与规则/设置保存，**不提供派单与取消**：
+
+```text
+GET  health · summary · projects · tasks · task/<id> · search
+GET  diff?left&right · gate?project · series?metric&project · metrics?project · lineage?project
+GET  rules?project · POST rules · POST rules/delete
+GET  config · POST config（写 <dataDir>/settings.json，下次启动生效）
+```
+
+为什么不用 51688：桌面版页面跑在 `dsh-app://app/`，Electron 会把非静态路径转发给 Host，**同源相对路径**才是通的路；
+51688 留给外部 MCP/HTTP 客户端，两边各自有各自的安全边界。
+
+## 数据模型
+
+- `tasks`：派单任务（id / title / prompt / status / project / parent_task_id / target_cwd / session_id / timestamps / result_md / result_json / error）
+- `events`：任务事件流（游标 = 自增 seq）
+- `rules`：回归门禁规则（project / metric_path / operator / threshold / severity / enabled）
+- `tasks_fts`：FTS5 全文索引（标题 / 正文 / 回执）
+
+`project` 与 `parent_task_id` 是门禁/血缘的挂载点，`dispatch` 时可选传入。
 
 ## 安全
 
@@ -90,7 +115,9 @@ MCP 相关测试会从本机 DSH 安装目录/profile 解析 `@modelcontextproto
    但插件 API 没有注册顶层独立应用的能力，也做不到让这些会话在用户侧边栏里完全隐身。
 2. **没有会话删除 API**：卸载时只能清服务、数据目录与配置；已产生的派单会话日志会留在 `BridgeDeck` 分组里，需要时由用户归档。
 3. **MCP 的 `bridgedeck_stream` 是游标长轮询**，不是服务端推送；真正的推送走 SSE `/api/events/<task_id>`。
-4. **P1 没有 UI**：控制台面板在 P2；本轮验收以源码、单测、本地起服务的 curl/客户端实录为准。
+4. **P2 的 UI 还没做**：本轮交付的是控制台**数据接口**与 engine；`main` 面板、`panellist` 入口、设置页可视化在下一轮。
+5. **血缘与异常雷达的口径是重写的**：节点=任务、边=父任务/轮次链/共享产物；异常用中位数+MAD 的稳健 z。
+   原 Python 版基于 codex-bridge 目录扫描与产物引用正则，两者不做逐行等价承诺（Diff 与门禁是逐字段等价的，见 `docs/P2-ACCEPTANCE.md`）。
 
 ## 版本锚点
 
@@ -99,8 +126,9 @@ MCP 相关测试会从本机 DSH 安装目录/profile 解析 `@modelcontextproto
 
 ## 路线图
 
-- **P2**：`main` 全屏中文控制台（7 视图）+ `python → JS` 移植 engine（Diff / 指标演化 / 回归门禁 / 血缘与异常雷达）+ 只读查询工具（`bridgedeck_search / diff / series / check_rules / lineage`）。
-- **P3**：`install-local` / `rollback-local` 脚本、安装验收说明、测试报告、发布收口。
+- **P2（进行中）**：✅ engine（Diff / 门禁 / 指标演化 / 血缘雷达，带 Python 等价对照）· ✅ 5 个只读工具 ·
+  ✅ 控制台数据接口与设置接口 · ⬜ `main` 全屏控制台（7 视图）· ⬜ `sidebar.panellist` 入口 · ⬜ 设置页可视化
+- **P3（未开始）**：`install-local` / `rollback-local` 脚本、安装验收说明、测试报告、开源收口（含文档里的本机路径脱敏）。
 
 ## 许可
 

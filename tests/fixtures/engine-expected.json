@@ -1,0 +1,1127 @@
+{
+  "pythonVersion": "3.11.9",
+  "diffJson": [
+    {
+      "name": "flat-scalars",
+      "left": {
+        "a": 1,
+        "b": "x"
+      },
+      "right": {
+        "a": 2,
+        "b": "y"
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "a",
+          "kind": "changed",
+          "left": 1,
+          "right": 2,
+          "numeric_delta": 1.0,
+          "pct_change": 100.0
+        },
+        {
+          "path": "b",
+          "kind": "changed",
+          "left": "x",
+          "right": "y",
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "nested-numeric",
+      "left": {
+        "headline": {
+          "acc": 0.812,
+          "loss": 1.5
+        }
+      },
+      "right": {
+        "headline": {
+          "acc": 0.834,
+          "loss": 1.5
+        }
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "headline.acc",
+          "kind": "changed",
+          "left": 0.812,
+          "right": 0.834,
+          "numeric_delta": 0.022,
+          "pct_change": 2.7094
+        }
+      ]
+    },
+    {
+      "name": "added-removed",
+      "left": {
+        "keep": 1,
+        "gone": true
+      },
+      "right": {
+        "keep": 1,
+        "new": [
+          1,
+          2
+        ]
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "gone",
+          "kind": "removed",
+          "left": true,
+          "right": null,
+          "numeric_delta": null,
+          "pct_change": null
+        },
+        {
+          "path": "new",
+          "kind": "added",
+          "left": null,
+          "right": [
+            1,
+            2
+          ],
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "list-shape",
+      "left": {
+        "arms": [
+          {
+            "k": 0.5
+          },
+          {
+            "k": 0.7
+          }
+        ]
+      },
+      "right": {
+        "arms": [
+          {
+            "k": 0.5
+          },
+          {
+            "k": 0.8
+          },
+          {
+            "k": 0.9
+          }
+        ]
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "arms[1].k",
+          "kind": "changed",
+          "left": 0.7,
+          "right": 0.8,
+          "numeric_delta": 0.1,
+          "pct_change": 14.2857
+        },
+        {
+          "path": "arms[2]",
+          "kind": "added",
+          "left": null,
+          "right": {
+            "k": 0.9
+          },
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "type-change",
+      "left": {
+        "v": 1
+      },
+      "right": {
+        "v": "1"
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "v",
+          "kind": "type_changed",
+          "left": 1,
+          "right": "1",
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "bool-vs-number",
+      "left": {
+        "flag": true
+      },
+      "right": {
+        "flag": 1
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "flag",
+          "kind": "type_changed",
+          "left": true,
+          "right": 1,
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "null-vs-value",
+      "left": {
+        "v": null
+      },
+      "right": {
+        "v": 0
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "v",
+          "kind": "type_changed",
+          "left": null,
+          "right": 0,
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "int-vs-float-same",
+      "left": {
+        "v": 1
+      },
+      "right": {
+        "v": 1.0
+      },
+      "maxEntries": 2000,
+      "expected": []
+    },
+    {
+      "name": "nested-lists",
+      "left": {
+        "m": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ]
+      },
+      "right": {
+        "m": [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            5
+          ]
+        ]
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "m[1][1]",
+          "kind": "changed",
+          "left": 4,
+          "right": 5,
+          "numeric_delta": 1.0,
+          "pct_change": 25.0
+        }
+      ]
+    },
+    {
+      "name": "empty-to-object",
+      "left": {},
+      "right": {
+        "a": {
+          "b": 1
+        }
+      },
+      "maxEntries": 2000,
+      "expected": [
+        {
+          "path": "a",
+          "kind": "added",
+          "left": null,
+          "right": {
+            "b": 1
+          },
+          "numeric_delta": null,
+          "pct_change": null
+        }
+      ]
+    },
+    {
+      "name": "truncate",
+      "left": {
+        "a": 1,
+        "b": 2,
+        "c": 3
+      },
+      "right": {
+        "a": 9,
+        "b": 8,
+        "c": 7
+      },
+      "maxEntries": 2,
+      "expected": [
+        {
+          "path": "a",
+          "kind": "changed",
+          "left": 1,
+          "right": 9,
+          "numeric_delta": 8.0,
+          "pct_change": 800.0
+        },
+        {
+          "path": "b",
+          "kind": "changed",
+          "left": 2,
+          "right": 8,
+          "numeric_delta": 6.0,
+          "pct_change": 300.0
+        }
+      ]
+    }
+  ],
+  "unifiedDiff": [
+    {
+      "name": "simple",
+      "a": [
+        "# t",
+        "a",
+        "b",
+        "c",
+        "d"
+      ],
+      "b": [
+        "# t",
+        "a",
+        "B",
+        "c",
+        "d"
+      ],
+      "fromFile": "L.reply.md",
+      "toFile": "R.reply.md",
+      "n": 2,
+      "expected": [
+        "--- L.reply.md",
+        "+++ R.reply.md",
+        "@@ -1,5 +1,5 @@",
+        " # t",
+        " a",
+        "-b",
+        "+B",
+        " c",
+        " d"
+      ]
+    },
+    {
+      "name": "insert-delete",
+      "a": [
+        "x",
+        "y",
+        "z"
+      ],
+      "b": [
+        "x",
+        "z",
+        "w"
+      ],
+      "fromFile": "L.reply.md",
+      "toFile": "R.reply.md",
+      "n": 2,
+      "expected": [
+        "--- L.reply.md",
+        "+++ R.reply.md",
+        "@@ -1,3 +1,3 @@",
+        " x",
+        "-y",
+        " z",
+        "+w"
+      ]
+    },
+    {
+      "name": "far-apart",
+      "a": [
+        "line1",
+        "line2",
+        "line3",
+        "line4",
+        "line5",
+        "line6",
+        "line7",
+        "line8",
+        "line9",
+        "line10",
+        "line11",
+        "line12",
+        "line13",
+        "line14",
+        "line15"
+      ],
+      "b": [
+        "line1",
+        "line2",
+        "CHANGED",
+        "line4",
+        "line5",
+        "line6",
+        "line7",
+        "line8",
+        "line9",
+        "line10",
+        "line11",
+        "line12",
+        "line13",
+        "line14",
+        "line15"
+      ],
+      "fromFile": "L.reply.md",
+      "toFile": "R.reply.md",
+      "n": 2,
+      "expected": [
+        "--- L.reply.md",
+        "+++ R.reply.md",
+        "@@ -1,5 +1,5 @@",
+        " line1",
+        " line2",
+        "-line3",
+        "+CHANGED",
+        " line4",
+        " line5"
+      ]
+    },
+    {
+      "name": "empty-right",
+      "a": [
+        "a",
+        "b"
+      ],
+      "b": [],
+      "fromFile": "L.reply.md",
+      "toFile": "R.reply.md",
+      "n": 2,
+      "expected": [
+        "--- L.reply.md",
+        "+++ R.reply.md",
+        "@@ -1,2 +0,0 @@",
+        "-a",
+        "-b"
+      ]
+    },
+    {
+      "name": "identical",
+      "a": [
+        "a",
+        "b"
+      ],
+      "b": [
+        "a",
+        "b"
+      ],
+      "fromFile": "L.reply.md",
+      "toFile": "R.reply.md",
+      "n": 2,
+      "expected": []
+    },
+    {
+      "name": "repeated-lines",
+      "a": [
+        "a",
+        "a",
+        "a",
+        "b"
+      ],
+      "b": [
+        "a",
+        "b",
+        "a",
+        "b"
+      ],
+      "fromFile": "L.reply.md",
+      "toFile": "R.reply.md",
+      "n": 2,
+      "expected": [
+        "--- L.reply.md",
+        "+++ R.reply.md",
+        "@@ -1,4 +1,4 @@",
+        "-a",
+        "-a",
+        " a",
+        " b",
+        "+a",
+        "+b"
+      ]
+    }
+  ],
+  "parseMetricPath": [
+    {
+      "path": "a",
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "path": "a.b",
+      "expected": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "path": "a.b[0].c",
+      "expected": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "path": "headline.arms.K_seg.strict",
+      "expected": [
+        "headline",
+        "arms",
+        "K_seg",
+        "strict"
+      ]
+    },
+    {
+      "path": "a[0][1]",
+      "expected": [
+        "a",
+        0,
+        1
+      ]
+    },
+    {
+      "path": "a[0].b[2].c",
+      "expected": [
+        "a",
+        0,
+        "b",
+        2,
+        "c"
+      ]
+    },
+    {
+      "path": "",
+      "expected": null
+    },
+    {
+      "path": "  ",
+      "expected": null
+    },
+    {
+      "path": "a.",
+      "expected": null
+    },
+    {
+      "path": ".a",
+      "expected": null
+    },
+    {
+      "path": "a..b",
+      "expected": null
+    },
+    {
+      "path": "a[-1]",
+      "expected": null
+    },
+    {
+      "path": "a[x]",
+      "expected": null
+    },
+    {
+      "path": "a[1",
+      "expected": null
+    },
+    {
+      "path": "a]",
+      "expected": null
+    },
+    {
+      "path": "a.__dict__",
+      "expected": null
+    },
+    {
+      "path": "__class__",
+      "expected": null
+    },
+    {
+      "path": " a",
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "path": "a ",
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "path": "a b",
+      "expected": [
+        "a b"
+      ]
+    },
+    {
+      "path": "a[0]b",
+      "expected": null
+    },
+    {
+      "path": "a.b.",
+      "expected": null
+    }
+  ],
+  "resolveMetricPath": [
+    {
+      "data": {
+        "a": {
+          "b": [
+            {
+              "c": 7
+            }
+          ]
+        }
+      },
+      "path": "a.b[0].c",
+      "expected": [
+        true,
+        7
+      ]
+    },
+    {
+      "data": {
+        "a": {}
+      },
+      "path": "a.b",
+      "expected": [
+        false,
+        null
+      ]
+    },
+    {
+      "data": {
+        "x": 1
+      },
+      "path": "__class__",
+      "expected": [
+        false,
+        null
+      ]
+    }
+  ],
+  "compareValues": [
+    {
+      "actual": 0.82,
+      "operator": ">=",
+      "threshold": 0.8,
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": 0.82,
+      "operator": "<",
+      "threshold": 0.8,
+      "expected": false,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": 2,
+      "operator": "==",
+      "threshold": 2,
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": 2,
+      "operator": "!=",
+      "threshold": 3,
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": true,
+      "operator": "==",
+      "threshold": true,
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": true,
+      "operator": "!=",
+      "threshold": false,
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": true,
+      "operator": ">=",
+      "threshold": true,
+      "error": "TypeError: operator '>=' is undefined for bool operands",
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": "pass",
+      "operator": "==",
+      "threshold": "pass",
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": "b",
+      "operator": ">=",
+      "threshold": "a",
+      "expected": true,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": "b",
+      "operator": "<",
+      "threshold": "a",
+      "expected": false,
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": 1,
+      "operator": "==",
+      "threshold": "1",
+      "error": "TypeError: cannot compare number value 1 with string threshold '1'",
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": 1,
+      "operator": ">=",
+      "threshold": true,
+      "error": "TypeError: cannot compare number value 1 with bool threshold True",
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": [
+        1
+      ],
+      "operator": "==",
+      "threshold": [
+        1
+      ],
+      "error": "TypeError: cannot compare unsupported value type list",
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    },
+    {
+      "actual": null,
+      "operator": "==",
+      "threshold": null,
+      "error": "TypeError: cannot compare unsupported value type NoneType",
+      "parse": [
+        "a",
+        "b",
+        0,
+        "c"
+      ]
+    }
+  ],
+  "evaluateProject": {
+    "project": "demo",
+    "limit": 20,
+    "rules": [
+      {
+        "id": "r-acc",
+        "project": "demo",
+        "name": "准确率门槛",
+        "metric_path": "headline.acc",
+        "operator": ">=",
+        "threshold": 0.8,
+        "severity": "error",
+        "enabled": true
+      },
+      {
+        "id": "r-loss",
+        "project": "demo",
+        "name": "损失不升高",
+        "metric_path": "headline.loss",
+        "operator": "<=",
+        "threshold": 2.0,
+        "severity": "warning",
+        "enabled": true
+      },
+      {
+        "id": "r-missing",
+        "project": "demo",
+        "name": "缺失指标",
+        "metric_path": "headline.extra",
+        "operator": ">",
+        "threshold": 0,
+        "severity": "error",
+        "enabled": true
+      },
+      {
+        "id": "r-disabled",
+        "project": "demo",
+        "name": "停用规则",
+        "metric_path": "headline.acc",
+        "operator": ">=",
+        "threshold": 0.99,
+        "severity": "error",
+        "enabled": false
+      },
+      {
+        "id": "r-other",
+        "project": "other",
+        "name": "别的项目",
+        "metric_path": "headline.acc",
+        "operator": ">=",
+        "threshold": 0.1,
+        "severity": "error",
+        "enabled": true
+      }
+    ],
+    "missions": [
+      {
+        "id": "m3",
+        "project": "demo",
+        "payload": {
+          "headline": {
+            "acc": 0.84,
+            "loss": 1.7,
+            "extra": 1
+          }
+        }
+      },
+      {
+        "id": "m2",
+        "project": "demo",
+        "payload": {
+          "headline": {
+            "acc": 0.79,
+            "loss": 2.3
+          }
+        }
+      },
+      {
+        "id": "m1",
+        "project": "demo",
+        "payload": {
+          "headline": {
+            "acc": 0.85,
+            "loss": null
+          }
+        }
+      },
+      {
+        "id": "m0",
+        "project": "demo",
+        "payload": {
+          "other": {}
+        }
+      },
+      {
+        "id": "mx",
+        "project": "other",
+        "payload": {
+          "headline": {
+            "acc": 0.99
+          }
+        }
+      }
+    ],
+    "expected": {
+      "project": "demo",
+      "rules": [
+        {
+          "id": "r-acc",
+          "project": "demo",
+          "name": "准确率门槛",
+          "metric_path": "headline.acc",
+          "operator": ">=",
+          "threshold": 0.8,
+          "severity": "error",
+          "enabled": true,
+          "created_at": null
+        },
+        {
+          "id": "r-loss",
+          "project": "demo",
+          "name": "损失不升高",
+          "metric_path": "headline.loss",
+          "operator": "<=",
+          "threshold": 2.0,
+          "severity": "warning",
+          "enabled": true,
+          "created_at": null
+        },
+        {
+          "id": "r-missing",
+          "project": "demo",
+          "name": "缺失指标",
+          "metric_path": "headline.extra",
+          "operator": ">",
+          "threshold": 0,
+          "severity": "error",
+          "enabled": true,
+          "created_at": null
+        },
+        {
+          "id": "r-disabled",
+          "project": "demo",
+          "name": "停用规则",
+          "metric_path": "headline.acc",
+          "operator": ">=",
+          "threshold": 0.99,
+          "severity": "error",
+          "enabled": false,
+          "created_at": null
+        }
+      ],
+      "missions": [
+        {
+          "mission_id": "m3",
+          "timestamp": "2026-12-07T00:00:00+00:00",
+          "passed_count": 3,
+          "failed_count": 0,
+          "missing_count": 0,
+          "overall": "pass",
+          "cells": [
+            {
+              "rule_id": "r-acc",
+              "passed": true,
+              "actual": 0.84,
+              "message": "headline.acc = 0.84 satisfies >= 0.8"
+            },
+            {
+              "rule_id": "r-loss",
+              "passed": true,
+              "actual": 1.7,
+              "message": "headline.loss = 1.7 satisfies <= 2.0"
+            },
+            {
+              "rule_id": "r-missing",
+              "passed": true,
+              "actual": 1,
+              "message": "headline.extra = 1 satisfies > 0"
+            }
+          ]
+        },
+        {
+          "mission_id": "m2",
+          "timestamp": "2026-12-07T00:00:00+00:00",
+          "passed_count": 0,
+          "failed_count": 2,
+          "missing_count": 1,
+          "overall": "fail",
+          "cells": [
+            {
+              "rule_id": "r-acc",
+              "passed": false,
+              "actual": 0.79,
+              "message": "headline.acc = 0.79 violates >= 0.8"
+            },
+            {
+              "rule_id": "r-loss",
+              "passed": false,
+              "actual": 2.3,
+              "message": "headline.loss = 2.3 violates <= 2.0"
+            },
+            {
+              "rule_id": "r-missing",
+              "passed": null,
+              "actual": null,
+              "message": "path 'headline.extra' is missing from this round"
+            }
+          ]
+        },
+        {
+          "mission_id": "m1",
+          "timestamp": "2026-12-07T00:00:00+00:00",
+          "passed_count": 1,
+          "failed_count": 0,
+          "missing_count": 2,
+          "overall": "pass",
+          "cells": [
+            {
+              "rule_id": "r-acc",
+              "passed": true,
+              "actual": 0.85,
+              "message": "headline.acc = 0.85 satisfies >= 0.8"
+            },
+            {
+              "rule_id": "r-loss",
+              "passed": null,
+              "actual": null,
+              "message": "path 'headline.loss' is null in this round"
+            },
+            {
+              "rule_id": "r-missing",
+              "passed": null,
+              "actual": null,
+              "message": "path 'headline.extra' is missing from this round"
+            }
+          ]
+        },
+        {
+          "mission_id": "m0",
+          "timestamp": "2026-12-07T00:00:00+00:00",
+          "passed_count": 0,
+          "failed_count": 0,
+          "missing_count": 3,
+          "overall": "nodata",
+          "cells": [
+            {
+              "rule_id": "r-acc",
+              "passed": null,
+              "actual": null,
+              "message": "path 'headline.acc' is missing from this round"
+            },
+            {
+              "rule_id": "r-loss",
+              "passed": null,
+              "actual": null,
+              "message": "path 'headline.loss' is missing from this round"
+            },
+            {
+              "rule_id": "r-missing",
+              "passed": null,
+              "actual": null,
+              "message": "path 'headline.extra' is missing from this round"
+            }
+          ]
+        }
+      ],
+      "pass_rate": 0.5,
+      "latest_overall": "pass"
+    }
+  },
+  "diffMissions": {
+    "left_id": "m1",
+    "right_id": "m2",
+    "total_changes": 3,
+    "added_count": 1,
+    "removed_count": 1,
+    "changed_count": 1,
+    "numeric_changes": 1,
+    "entries": [
+      {
+        "path": "note",
+        "kind": "removed",
+        "left": "a",
+        "right": null,
+        "numeric_delta": null,
+        "pct_change": null
+      },
+      {
+        "path": "score",
+        "kind": "changed",
+        "left": 1.0,
+        "right": 1.25,
+        "numeric_delta": 0.25,
+        "pct_change": 25.0
+      },
+      {
+        "path": "tag",
+        "kind": "added",
+        "left": null,
+        "right": "b",
+        "numeric_delta": null,
+        "pct_change": null
+      }
+    ],
+    "markdown_diff_lines": [
+      "--- m1.reply.md",
+      "+++ m2.reply.md",
+      "@@ -1,3 +1,3 @@",
+      "-# 旧",
+      "+# 新",
+      " 正文",
+      " 结尾"
+    ],
+    "summary_left": "旧摘要",
+    "summary_right": "新摘要"
+  }
+}

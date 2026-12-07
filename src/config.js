@@ -165,6 +165,44 @@ export function ensureRuntimeDirs(cfg) {
 
 export { LOOPBACK }
 
+/** 读取落盘的设置（<dataDir>/settings.json，其次 ~/.dsh-bridgedeck/settings.json）。 */
+export function loadSettings(cfg) {
+  const candidates = [
+    path.join(cfg.dataDir, 'settings.json'),
+    path.join(os.homedir(), '.dsh-bridgedeck', 'settings.json'),
+  ]
+  for (const file of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (parsed && typeof parsed === 'object') return { file, ...parsed }
+    } catch { /* 没有设置文件 */ }
+  }
+  return null
+}
+
+/**
+ * 配置解析的完整入口：yml 配置 → 落盘设置覆盖 → 目录创建 → token。
+ * 设置里的 dataDir 会改变后续解析，所以是两趟解析（先定位 settings，再按 settings 重解一次）。
+ */
+export function resolveRuntimeConfig(raw = {}, ctxEnv = {}) {
+  let cfg = resolveConfig(raw, ctxEnv)
+  const settings = loadSettings(cfg)
+  if (settings?.dataDir && String(settings.dataDir).trim() !== cfg.dataDir) {
+    try {
+      cfg = resolveConfig({ ...raw, dataDir: String(settings.dataDir).trim() }, ctxEnv)
+    } catch { /* 设置里的目录非法就忽略，回退 yml */ }
+  }
+  if (Array.isArray(settings?.targetCwdAllowlist)) {
+    const allow = []
+    for (const item of settings.targetCwdAllowlist) {
+      const abs = normalizeAbsPath(item)
+      if (abs && !allow.includes(abs)) allow.push(abs)
+    }
+    cfg = { ...cfg, targetCwdAllowlist: allow }
+  }
+  return ensureRuntimeDirs(cfg)
+}
+
 /** child 是否在 base 之内（含 base 自身）。 */
 export function isInsidePath(base, child) {
   const rel = path.relative(base, child)

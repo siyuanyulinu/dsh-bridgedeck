@@ -13,6 +13,8 @@ const TASK_FIELDS = [
   ['title', 'title'],
   ['prompt', 'prompt'],
   ['status', 'status'],
+  ['project', 'project'],
+  ['parentTaskId', 'parent_task_id'],
   ['targetCwd', 'target_cwd'],
   ['sessionId', 'session_id'],
   ['source', 'source'],
@@ -30,6 +32,22 @@ function rowToTask(row) {
   const task = {}
   for (const [camel, snake] of TASK_FIELDS) task[camel] = row[snake] ?? null
   return task
+}
+
+function rowToRule(row) {
+  let threshold
+  try { threshold = JSON.parse(row.threshold) } catch { threshold = row.threshold }
+  return {
+    id: row.id,
+    project: row.project,
+    name: row.name,
+    metricPath: row.metric_path,
+    operator: row.operator,
+    threshold,
+    severity: row.severity,
+    enabled: Number(row.enabled) !== 0,
+    createdAt: row.created_at ?? null,
+  }
 }
 
 export function openStore({ file, engine = 'auto', logger = console } = {}) {
@@ -62,6 +80,7 @@ function openSqliteStore(file) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY, title TEXT, prompt TEXT, status TEXT,
+      project TEXT, parent_task_id TEXT,
       target_cwd TEXT, session_id TEXT, source TEXT,
       created_at TEXT, started_at TEXT, ended_at TEXT,
       result_md TEXT, result_json TEXT, error TEXT
@@ -71,7 +90,20 @@ function openSqliteStore(file) {
       task_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, data TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, seq);
+    CREATE TABLE IF NOT EXISTS rules (
+      id TEXT PRIMARY KEY, project TEXT NOT NULL, name TEXT NOT NULL,
+      metric_path TEXT NOT NULL, operator TEXT NOT NULL, threshold TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'error', enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT
+    );
   `)
+  // P1 的库没有 project/parent_task_id 列：老库原地补列（幂等）
+  for (const [column, ddl] of [['project', 'TEXT'], ['parent_task_id', 'TEXT']]) {
+    try {
+      const exists = db.prepare('PRAGMA table_info(tasks)').all().some((row) => row.name === column)
+      if (!exists) db.exec(`ALTER TABLE tasks ADD COLUMN ${column} ${ddl}`)
+    } catch { /* 列已存在或不允许改：忽略 */ }
+  }
   let fts = true
   try {
     db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS tasks_fts USING fts5(id UNINDEXED, title, prompt, result_md, tokenize='unicode61')")
@@ -96,6 +128,7 @@ function openSqliteStore(file) {
     createTask(task) {
       insertTask.run(
         task.id, task.title ?? '', task.prompt ?? '', task.status ?? 'queued',
+        task.project ?? null, task.parentTaskId ?? null,
         task.targetCwd ?? null, task.sessionId ?? null, task.source ?? null,
         task.createdAt, null, null, null, null, null,
       )
@@ -121,6 +154,48 @@ function openSqliteStore(file) {
         ? db.prepare('SELECT * FROM tasks WHERE status = ? ORDER BY created_at DESC LIMIT ?').all(status, limit)
         : db.prepare('SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?').all(limit)
       return rows.map(rowToTask)
+    },
+    /** 某个项目最近的任务（门禁/指标演化用），时间倒序。 */
+    listTasksByProject(project, { limit = 20, onlyWithResult = false } = {}) {
+      const rows = onlyWithResult
+        ? db.prepare('SELECT * FROM tasks WHERE lower(trim(project)) = lower(trim(?)) AND result_json IS NOT NULL ORDER BY created_at DESC LIMIT ?').all(project ?? '', limit)
+        : db.prepare('SELECT * FROM tasks WHERE lower(trim(project)) = lower(trim(?)) ORDER BY created_at DESC LIMIT ?').all(project ?? '', limit)
+      return rows.map(rowToTask)
+    },
+    /** 全部任务（血缘/统计用），时间倒序。 */
+    allTasks({ limit = 500 } = {}) {
+      return db.prepare('SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?').all(limit).map(rowToTask)
+    },
+    /** 项目列表（带任务数），控制台用。 */
+    listProjects() {
+      return db.prepare(`SELECT COALESCE(project, '') AS project, COUNT(*) AS count, MAX(created_at) AS lastAt
+        FROM tasks GROUP BY COALESCE(project, '') ORDER BY lastAt DESC`).all()
+        .map((row) => ({ project: row.project, count: Number(row.count), lastAt: row.lastAt }))
+    },
+    // ------------------------------------------------------------------ rules
+    saveRule(rule) {
+      db.prepare(`INSERT INTO rules (id, project, name, metric_path, operator, threshold, severity, enabled, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET project=excluded.project, name=excluded.name,
+          metric_path=excluded.metric_path, operator=excluded.operator, threshold=excluded.threshold,
+          severity=excluded.severity, enabled=excluded.enabled`)
+        .run(rule.id, rule.project, rule.name, rule.metricPath, rule.operator,
+          JSON.stringify(rule.threshold), rule.severity ?? 'error', rule.enabled === false ? 0 : 1,
+          rule.createdAt ?? nowIso())
+      return this.getRule(rule.id)
+    },
+    getRule(id) {
+      const row = db.prepare('SELECT * FROM rules WHERE id = ?').get(id)
+      return row ? rowToRule(row) : null
+    },
+    listRules(project = null) {
+      const rows = project
+        ? db.prepare('SELECT * FROM rules WHERE lower(trim(project)) = lower(trim(?)) ORDER BY created_at ASC').all(project)
+        : db.prepare('SELECT * FROM rules ORDER BY created_at ASC').all()
+      return rows.map(rowToRule)
+    },
+    deleteRule(id) {
+      return Number(db.prepare('DELETE FROM rules WHERE id = ?').run(id).changes) > 0
     },
     appendEvent(taskId, kind, data) {
       const at = nowIso()
@@ -172,13 +247,15 @@ function parseData(raw) {
 
 function openJsonStore(file) {
   const jsonFile = `${file}.json`
-  let state = { tasks: {}, events: [], nextSeq: 1 }
+  let state = { tasks: {}, events: [], rules: {}, nextSeq: 1 }
   try { state = JSON.parse(fs.readFileSync(jsonFile, 'utf8')) } catch { /* 首次 */ }
+  if (!state.rules) state.rules = {}
   const flush = () => {
     const tmp = `${jsonFile}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(state))
     fs.renameSync(tmp, jsonFile)
   }
+  const sorted = (list) => [...list].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
   return {
     file: jsonFile,
     fts: false,
@@ -193,10 +270,46 @@ function openJsonStore(file) {
     },
     getTask(id) { return state.tasks[id] ? { ...state.tasks[id] } : null },
     listTasks({ limit = 50, status = null } = {}) {
-      return Object.values(state.tasks)
+      return sorted(Object.values(state.tasks))
         .filter((t) => !status || t.status === status)
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
         .slice(0, limit)
+    },
+    listTasksByProject(project, { limit = 20, onlyWithResult = false } = {}) {
+      const key = String(project ?? '').trim().toLowerCase()
+      return sorted(Object.values(state.tasks))
+        .filter((t) => String(t.project ?? '').trim().toLowerCase() === key && (!onlyWithResult || t.resultJson != null))
+        .slice(0, limit)
+    },
+    allTasks({ limit = 500 } = {}) { return sorted(Object.values(state.tasks)).slice(0, limit) },
+    listProjects() {
+      const map = new Map()
+      for (const task of Object.values(state.tasks)) {
+        const key = task.project ?? ''
+        const entry = map.get(key) ?? { project: key, count: 0, lastAt: null }
+        entry.count += 1
+        if (!entry.lastAt || String(task.createdAt) > String(entry.lastAt)) entry.lastAt = task.createdAt
+        map.set(key, entry)
+      }
+      return [...map.values()].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))
+    },
+    saveRule(rule) {
+      state.rules[rule.id] = { ...rule, enabled: rule.enabled !== false, createdAt: rule.createdAt ?? nowIso() }
+      flush()
+      return this.getRule(rule.id)
+    },
+    getRule(id) { return state.rules[id] ? { ...state.rules[id] } : null },
+    listRules(project = null) {
+      const all = Object.values(state.rules)
+      const key = project === null ? null : String(project ?? '').trim().toLowerCase()
+      return all
+        .filter((rule) => key === null || String(rule.project ?? '').trim().toLowerCase() === key)
+        .map((rule) => ({ ...rule }))
+    },
+    deleteRule(id) {
+      if (!state.rules[id]) return false
+      delete state.rules[id]
+      flush()
+      return true
     },
     appendEvent(taskId, kind, data) {
       const ev = { seq: state.nextSeq++, taskId, at: nowIso(), kind, data }

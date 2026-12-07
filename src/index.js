@@ -40,6 +40,27 @@ export function apply(ctx, config = {}) {
     }
   })
 
+  // 控制台数据接口：挂到 DSH 自己的 webServer（同源），宿主没有该服务时静默跳过。
+  // 只服务插件面板的 GET 查询与规则/设置保存，不提供派单与取消。
+  try {
+    ctx.inject(['webServer'], (webCtx) => {
+      webCtx.effect(() => webCtx.webServer.register({
+        kind: 'prefix',
+        path: '/bridgedeck',
+        handler: (req, res) => {
+          if (!runtime) {
+            res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' })
+            res.end(JSON.stringify({ error: { code: 'BRIDGEDECK_NOT_READY', message: 'BridgeDeck 尚未就绪' } }))
+            return
+          }
+          return runtime.uiRouter(req, res)
+        },
+      }))
+    })
+  } catch (error) {
+    logger.warn(`[dsh-bridgedeck] 控制台接口未挂载（宿主无 webServer）：${error?.message ?? error}`)
+  }
+
   // 供宿主/排障代码读取的最小信息（不注册任何全局钩子）
   return { name, pid: process.pid, stopped: () => stopped }
 }

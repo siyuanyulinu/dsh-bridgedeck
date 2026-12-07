@@ -8,9 +8,9 @@ import { createMcpHandler } from './mcp.js'
 const MAX_BODY_BYTES = 1 << 20 // 1 MiB
 const SERVICE = 'dsh-bridgedeck'
 
-export function createApiServer({ runner, cfg, version = '0.1.0', logger = console } = {}) {
+export function createApiServer({ runner, cfg, queries = null, version = '0.1.0', logger = console } = {}) {
   const startedAt = Date.now()
-  const mcp = createMcpHandler({ runner, cfg, logger })
+  const mcp = createMcpHandler({ runner, cfg, queries, logger })
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -72,6 +72,8 @@ export function createApiServer({ runner, cfg, version = '0.1.0', logger = conso
           prompt: body?.prompt,
           title: body?.title,
           targetCwd: body?.target_cwd ?? body?.targetCwd,
+          project: body?.project,
+          parentTaskId: body?.parent_task_id ?? body?.parentTaskId,
           source: 'http',
         })
         return sendJson(res, 202, result)
@@ -122,6 +124,57 @@ export function createApiServer({ runner, cfg, version = '0.1.0', logger = conso
     if (pathname === '/api/search' && method === 'GET') {
       const q = url.searchParams.get('q') ?? ''
       return sendJson(res, 200, { tasks: runner.search(q, 20) })
+    }
+
+    // ---- 只读查询（与 MCP 的 bridgedeck_diff / series / check_rules / lineage 同源实现）----
+    if (queries) {
+      if (pathname === '/api/diff' && method === 'GET') {
+        const left = url.searchParams.get('left')
+        const right = url.searchParams.get('right')
+        if (!left || !right) return sendJson(res, 400, { error: { code: 'BRIDGEDECK_BAD_INPUT', message: '需要 left 与 right' } })
+        try {
+          return sendJson(res, 200, queries.diff(left, right))
+        } catch (error) {
+          return sendJson(res, String(error?.code) === 'BRIDGEDECK_NOT_FOUND' ? 404 : 500, {
+            error: { code: error?.code ?? 'BRIDGEDECK_DIFF_FAILED', message: String(error?.message ?? error) },
+          })
+        }
+      }
+      if (pathname === '/api/series' && method === 'GET') {
+        const metric = url.searchParams.get('metric')
+        if (!metric) return sendJson(res, 400, { error: { code: 'BRIDGEDECK_BAD_INPUT', message: '需要 metric' } })
+        return sendJson(res, 200, queries.series({
+          metricPath: metric,
+          project: url.searchParams.get('project') ?? '',
+          limit: Number(url.searchParams.get('limit') ?? 100),
+        }))
+      }
+      if (pathname === '/api/gate' && method === 'GET') {
+        return sendJson(res, 200, queries.checkRules({
+          project: url.searchParams.get('project') ?? '',
+          limit: Number(url.searchParams.get('limit') ?? 20),
+        }))
+      }
+      if (pathname === '/api/lineage' && method === 'GET') {
+        return sendJson(res, 200, queries.lineage({
+          project: url.searchParams.get('project') ?? '',
+          limit: Number(url.searchParams.get('limit') ?? 200),
+        }))
+      }
+      if (pathname === '/api/rules' && method === 'GET') {
+        return sendJson(res, 200, { rules: queries.listRules(url.searchParams.get('project') || null), ...queries.constants() })
+      }
+      if (pathname === '/api/rules' && method === 'POST') {
+        try {
+          return sendJson(res, 200, { rule: queries.saveRule(body ?? {}) })
+        } catch (error) {
+          return sendJson(res, 400, { error: { code: 'BRIDGEDECK_BAD_RULE', message: String(error?.message ?? error) } })
+        }
+      }
+      if (pathname === '/api/rules/delete' && method === 'POST') {
+        if (!body?.id) return sendJson(res, 400, { error: { code: 'BRIDGEDECK_BAD_INPUT', message: '需要 id' } })
+        return sendJson(res, 200, { deleted: queries.deleteRule(String(body.id)) })
+      }
     }
 
     return sendJson(res, 404, { error: { code: 'BRIDGEDECK_NOT_FOUND', message: `未知接口 ${method} ${pathname}` } })

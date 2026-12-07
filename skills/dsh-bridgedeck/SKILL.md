@@ -44,7 +44,8 @@ MCP 客户端配置（Streamable HTTP）：
 > 若你的客户端不支持自定义 header，且只在本机使用，可在插件配置里显式设一个 token 并用不带的简化客户端；
 > **不要**为了省事把端口暴露到公网。
 
-连上后有 5 个工具：`bridgedeck_dispatch` / `bridgedeck_status` / `bridgedeck_stream` / `bridgedeck_wait_result` / `bridgedeck_cancel`。
+连上后有 10 个工具：派单 5 个（`bridgedeck_dispatch` / `status` / `stream` / `wait_result` / `cancel`）
+＋只读查询 5 个（`bridgedeck_search` / `diff` / `series` / `check_rules` / `lineage`）。
 
 ## 2. 接入方式 B：HTTP 降级（无需 MCP SDK）
 
@@ -69,15 +70,31 @@ curl -s -X POST $BASE/api/wait/<task_id> -H "$AUTH" -H 'content-type: applicatio
 curl -s -X POST $BASE/api/cancel/<task_id> -H "$AUTH"
 ```
 
-## 3. 五个工具/接口的语义
+## 3. 工具/接口语义
+
+### 3.1 派单（5 个）
 
 | 名称 | 入参 | 返回 |
 |---|---|---|
-| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`wait_ms?` | `{task:{taskId,status,…}}`（给了 `wait_ms` 则顺带带回进度） |
+| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`project?`、`parent_task_id?`、`wait_ms?` | `{task:{taskId,status,…}}`（给了 `wait_ms` 则顺带带回进度） |
 | `bridgedeck_status` | `task_id?`、`limit?` | 单任务状态，或最近任务列表 |
 | `bridgedeck_stream` | `task_id`、`since?`、`follow_ms?` | `{events, next_cursor, task}`：游标式增量；连续调用即流式跟随 |
-| `bridgedeck_wait_result` | `task_id`、`timeout_ms?` | `{status, markdown, json, error}` |
+| `bridgedeck_wait_result` | `task_id`、`timeout_ms?` | `{status, markdown, json, error, timedOut}` |
 | `bridgedeck_cancel` | `task_id` | `{ok, status}` |
+
+`project` 是门禁/指标演化的分组键；`parent_task_id` 是血缘图的显式父边。两个都可省略。
+
+### 3.2 只读查询（5 个）
+
+| 名称 | 入参 | 返回 |
+|---|---|---|
+| `bridgedeck_search` | `q`、`limit?` | 全文检索命中的任务（标题/正文/回执） |
+| `bridgedeck_diff` | `left_task_id`、`right_task_id` | 结构差异（含 `numeric_delta`/`pct_change`）+ Markdown unified diff |
+| `bridgedeck_series` | `metric_path`、`project?`、`limit?` | 指标序列、统计量、稳健 z 异常点 |
+| `bridgedeck_check_rules` | `project`、`limit?` | 门禁矩阵（规则 × 最近 N 轮）、通过率、最新结论 |
+| `bridgedeck_lineage` | `project?`、`limit?` | 任务级血缘（父任务/轮次链/共享产物热点）+ 异常汇总 |
+
+`metric_path` 语法：`a.b[0].c` —— 只支持对象键与非负数组下标，拒绝空段、`__dunder__` 与相对路径。
 
 `target_cwd` 的安全规则：**不传 = 在受管沙箱里跑**；传了必须在沙箱内，或在插件配置 `targetCwdAllowlist` 里报备过，否则返回 `BRIDGEDECK_CWD_DENIED`。
 

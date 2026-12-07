@@ -48,6 +48,8 @@ export function createRunner({
       taskId: task.id,
       title: task.title,
       status: task.status,
+      project: task.project ?? null,
+      parentTaskId: task.parentTaskId ?? null,
       targetCwd: task.targetCwd,
       sessionId: task.sessionId,
       source: task.source,
@@ -60,7 +62,7 @@ export function createRunner({
     }
   }
 
-  function dispatch({ prompt, title, targetCwd, source = 'mcp' } = {}) {
+  function dispatch({ prompt, title, targetCwd, project, parentTaskId, source = 'mcp' } = {}) {
     if (closed) throw new Error('BRIDGEDECK_CLOSED: runner 已关闭')
     const text = String(prompt ?? '').trim()
     if (!text) throw new Error('BRIDGEDECK_BAD_INPUT: prompt 不能为空')
@@ -77,6 +79,8 @@ export function createRunner({
       title: (title && String(title).trim()) || truncate(text.replace(/\s+/g, ' '), 60),
       prompt: text,
       status: 'queued',
+      project: project ? String(project).trim() : null,
+      parentTaskId: parentTaskId ? String(parentTaskId).trim() : null,
       targetCwd: resolvedCwd.cwd,
       sessionId: `bd-${id}`,
       source,

@@ -1,7 +1,7 @@
 {
   "name": "dsh-bridgedeck",
-  "version": "0.1.0",
-  "description": "BridgeDeck 原生 DSH 插件：外部 AI 通过 MCP/HTTP/SSE 直连派单到 DSH 隔离会话，零文件桥、零看门狗。",
+  "version": "0.2.0",
+  "description": "BridgeDeck 原生 DSH 插件：外部 AI 通过 MCP/HTTP/SSE 直连派单到 DSH 隔离会话，内置两轮 Diff、回归门禁、指标演化与血缘雷达。",
   "type": "module",
   "main": "./src/index.js",
   "exports": {

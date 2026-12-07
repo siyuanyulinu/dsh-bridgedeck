@@ -119,9 +119,56 @@ const TOOLS = [
     description: '取消排队中或执行中的任务。',
     build: (z) => ({ task_id: z.string().describe('任务 id') }),
   },
+  // ---- 只读查询（P2）：与 HTTP / 控制台共用同一套 engine 实现 ----
+  {
+    name: 'bridgedeck_search',
+    title: '全文检索派单',
+    description: '在派单标题、正文与回执里做全文检索（SQLite FTS5；缺 FTS 时退化为子串匹配）。',
+    build: (z) => ({
+      q: z.string().describe('检索词'),
+      limit: z.number().int().min(1).max(100).optional().describe('返回条数，默认 20'),
+    }),
+  },
+  {
+    name: 'bridgedeck_diff',
+    title: '两轮结构化对比',
+    description: '对比两个派单任务的结构化回执 JSON 与 Markdown，给出数值 delta、增删改计数与 unified diff。',
+    build: (z) => ({
+      left_task_id: z.string().describe('左（较旧）任务 id'),
+      right_task_id: z.string().describe('右（较新）任务 id'),
+    }),
+  },
+  {
+    name: 'bridgedeck_series',
+    title: '指标演化与异常',
+    description: '按 metric_path 抽取跨轮次数值序列，返回统计量（中位数/MAD/涨跌）与稳健 z 异常点。',
+    build: (z) => ({
+      metric_path: z.string().describe('指标路径，如 headline.arms.K_seg.strict 或 score'),
+      project: z.string().optional().describe('项目名；省略则跨全部项目'),
+      limit: z.number().int().min(1).max(500).optional().describe('最多取多少轮，默认 100'),
+    }),
+  },
+  {
+    name: 'bridgedeck_check_rules',
+    title: '跑回归门禁',
+    description: '对项目最近若干轮跑已配置的回归规则，返回门禁矩阵、通过率与最新结论（pass/fail/warn/nodata）。',
+    build: (z) => ({
+      project: z.string().describe('项目名（规则按项目隔离）'),
+      limit: z.number().int().min(1).max(200).optional().describe('检查最近多少轮，默认 20'),
+    }),
+  },
+  {
+    name: 'bridgedeck_lineage',
+    title: '血缘与异常雷达',
+    description: '任务级血缘图：父任务边、同项目轮次链、共享产物热点，以及数值指标的异常点汇总。',
+    build: (z) => ({
+      project: z.string().optional().describe('只看某个项目；省略则全量'),
+      limit: z.number().int().min(1).max(500).optional().describe('最多取多少任务，默认 200'),
+    }),
+  },
 ]
 
-export function createMcpHandler({ runner, cfg, logger = console } = {}) {
+export function createMcpHandler({ runner, cfg, queries, logger = console } = {}) {
   const transports = new Set()
 
   async function handle(req, res, body) {
@@ -135,7 +182,7 @@ export function createMcpHandler({ runner, cfg, logger = console } = {}) {
       }))
       return
     }
-    const server = buildServer(sdk, runner)
+    const server = buildServer(sdk, runner, queries)
     const transport = new sdk.StreamableHTTPServerTransport({
       sessionIdGenerator: undefined, // 无状态：每个请求独立，避免 sessionId 重连死循环
       enableJsonResponse: true,
@@ -150,11 +197,11 @@ export function createMcpHandler({ runner, cfg, logger = console } = {}) {
     await transport.handleRequest(req, res, body)
   }
 
-  function buildServer(sdk, runnerRef) {
+  function buildServer(sdk, runnerRef, queriesRef) {
     const server = new sdk.McpServer({ name: 'dsh-bridgedeck', version: '0.1.0' }, { capabilities: { tools: {} } })
     for (const tool of TOOLS) {
       const schema = tool.build(sdk.z)
-      const handler = (args) => runTool(tool.name, args, runnerRef)
+      const handler = (args) => runTool(tool.name, args, runnerRef, queriesRef)
       if (typeof server.registerTool === 'function') {
         server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: schema }, handler)
       } else {
@@ -179,13 +226,18 @@ export function createMcpHandler({ runner, cfg, logger = console } = {}) {
   }
 }
 
-/** 5 个工具的共用实现（MCP 与 REST 语义一致，便于对照验收）。 */
-async function runTool(name, args = {}, runner) {
+/** 10 个工具的共用实现（MCP 与 REST/UI 语义一致，便于对照验收）。 */
+async function runTool(name, args = {}, runner, queries = null) {
   const ok = (payload) => ({ content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] })
   const bad = (code, message) => ({
     isError: true,
     content: [{ type: 'text', text: JSON.stringify({ error: { code, message } }, null, 2) }],
   })
+  const need = (value, field) => {
+    if (value === undefined || value === null || String(value).trim() === '') return bad('BRIDGEDECK_BAD_INPUT', `${field} 必填`)
+    return null
+  }
+  const needQueries = () => (queries ? null : bad('BRIDGEDECK_NO_ENGINE', '只读查询未装配（缺少 queries）'))
 
   switch (name) {
     case 'bridgedeck_dispatch': {
@@ -196,6 +248,8 @@ async function runTool(name, args = {}, runner) {
           prompt: args.prompt,
           title: args.title,
           targetCwd: args.target_cwd,
+          project: args.project,
+          parentTaskId: args.parent_task_id,
           source: 'mcp',
         })
       } catch (error) {
@@ -244,6 +298,54 @@ async function runTool(name, args = {}, runner) {
       if (!args.task_id) return bad('BRIDGEDECK_BAD_INPUT', 'task_id 必填')
       const out = runner.cancel(args.task_id)
       return out.ok ? ok(out) : bad(out.error ?? 'BRIDGEDECK_CANCEL_FAILED', '取消失败')
+    }
+
+    // ------------------------------------------------------------ 只读查询
+    case 'bridgedeck_search': {
+      const missing = need(args.q, 'q') ?? needQueries()
+      if (missing) return missing
+      return ok({ tasks: queries.search(args.q, args.limit ?? 20) })
+    }
+
+    case 'bridgedeck_diff': {
+      const missing = need(args.left_task_id, 'left_task_id') ?? need(args.right_task_id, 'right_task_id') ?? needQueries()
+      if (missing) return missing
+      try {
+        return ok(queries.diff(args.left_task_id, args.right_task_id))
+      } catch (error) {
+        return bad(error?.code ?? 'BRIDGEDECK_DIFF_FAILED', String(error?.message ?? error))
+      }
+    }
+
+    case 'bridgedeck_series': {
+      const missing = need(args.metric_path, 'metric_path') ?? needQueries()
+      if (missing) return missing
+      try {
+        const out = queries.series({ metricPath: args.metric_path, project: args.project ?? '', limit: args.limit ?? 100 })
+        return ok({ metricPath: out.metricPath, project: out.project, stats: out.stats, anomalies: out.anomalies, series: out.series, markdown: out.markdown })
+      } catch (error) {
+        return bad(error?.code ?? 'BRIDGEDECK_SERIES_FAILED', String(error?.message ?? error))
+      }
+    }
+
+    case 'bridgedeck_check_rules': {
+      const missing = need(args.project, 'project') ?? needQueries()
+      if (missing) return missing
+      try {
+        return ok(queries.checkRules({ project: args.project, limit: args.limit ?? 20 }))
+      } catch (error) {
+        return bad(error?.code ?? 'BRIDGEDECK_GATE_FAILED', String(error?.message ?? error))
+      }
+    }
+
+    case 'bridgedeck_lineage': {
+      const missing = needQueries()
+      if (missing) return missing
+      try {
+        return ok(queries.lineage({ project: args.project ?? '', limit: args.limit ?? 200 }))
+      } catch (error) {
+        return bad(error?.code ?? 'BRIDGEDECK_LINEAGE_FAILED', String(error?.message ?? error))
+      }
     }
 
     default:
