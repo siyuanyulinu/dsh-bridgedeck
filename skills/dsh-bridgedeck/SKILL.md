@@ -76,13 +76,32 @@ curl -s -X POST $BASE/api/cancel/<task_id> -H "$AUTH"
 
 | 名称 | 入参 | 返回 |
 |---|---|---|
-| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`project?`、`parent_task_id?`、`wait_ms?` | `{task:{taskId,status,…}}`（给了 `wait_ms` 则顺带带回进度） |
+| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`project?`、`parent_task_id?`、`model?`、`wait_ms?` | `{task:{taskId,status,model,…}}`（给了 `wait_ms` 则顺带带回进度） |
 | `bridgedeck_status` | `task_id?`、`limit?` | 单任务状态，或最近任务列表 |
 | `bridgedeck_stream` | `task_id`、`since?`、`follow_ms?` | `{events, next_cursor, task}`：游标式增量；连续调用即流式跟随 |
 | `bridgedeck_wait_result` | `task_id`、`timeout_ms?` | `{status, markdown, json, error, timedOut}` |
 | `bridgedeck_cancel` | `task_id` | `{ok, status}` |
 
 `project` 是门禁/指标演化的分组键；`parent_task_id` 是血缘图的显式父边。两个都可省略。
+
+### 3.3 模型选择（三层优先级）
+
+派单用哪个模型，按下面顺序取第一个能用的：
+
+1. **单次派单** `model` 参数，形如 `opencode-go/deepseek-v4.1-flash`；
+2. **插件配置** `defaultModel`（设置 → BridgeDeck → 默认模型，写入 `<dataDir>/settings.json`，下次启动生效）；
+3. **DSH 部署默认**（`ctx.agentDefaultModel.currentSelection()`，即用户在 DSH 设置里选的模型）。
+
+三处都没有时，派单直接以 `BRIDGEDECK_NO_MODEL` 失败 —— **不会**再出现"跑完但什么都没做"的假成功。
+可用模型清单：
+
+```bash
+curl -s http://127.0.0.1:51688/api/models -H "Authorization: Bearer <token>"
+# { "available": true, "defaultRef": "opencode-go/deepseek-v4.1-flash",
+#   "groups": [ { "id": "opencode-go", "models": [ { "id": "deepseek-v4.1-flash", "name": "…" } ] } ] }
+```
+
+任务记录里的 `model` 字段是**实际使用的模型**（执行器解析后回写），不是派单时随口写的意图。
 
 ### 3.2 只读查询（5 个）
 
@@ -130,6 +149,10 @@ curl -s -X POST $BASE/api/cancel/<task_id> -H "$AUTH"
 | `BRIDGEDECK_CWD_DENIED` | `target_cwd` 不在沙箱/白名单内 |
 | `BRIDGEDECK_CWD_NOT_FOUND` / `BRIDGEDECK_CWD_INVALID` | 目录不存在 / 不是绝对路径 |
 | `BRIDGEDECK_NO_AGENT_SERVICE` | 该 profile 没挂 agent driver，派单不可用（插件本身仍能起来） |
+| `BRIDGEDECK_NO_MODEL` | 派单没给 model、插件没配 defaultModel、DSH 也没有部署默认模型 —— 三处都空 |
+| `BRIDGEDECK_MODEL_UNAVAILABLE` | 指定的 provider/model 不在宿主可用清单里（见 `/api/models`） |
+| `BRIDGEDECK_MODEL_INVALID` | model 写法不是 `provider/model` |
+| `BRIDGEDECK_EMPTY_RESULT` | 会话跑完但一条助手消息都没有（路由不可用/没凭据/被上游拒绝），错误里带模型与会话 id |
 | `BRIDGEDECK_ALREADY_FINISHED` | 任务已终态，不能再取消 |
 
 ## 7. 部署与卸载（Windows）

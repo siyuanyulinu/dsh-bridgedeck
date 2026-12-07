@@ -27,7 +27,8 @@ test('数据目录落在工作区之外，且工作区里没有新增文件', as
   const before = fs.readdirSync(workspace)
   const rt = createRuntime({
     executor: createMockExecutor({ delayMs: 1 }),
-    config: {},
+    // 端口用系统分配的：本机装好插件后 51688 是真的被占用的
+    config: { port: 0 },
     logger: silent,
     cwd: workspace,
     homeDir: path.join(root, 'home'),

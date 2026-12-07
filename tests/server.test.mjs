@@ -69,6 +69,17 @@ test('HTTP 派单 → 查状态 → 等回执闭环', async () => {
   assert.equal(out.task.resultJson.mock, true)
 })
 
+test('派单可指定模型：状态与回执里都带 model', async () => {
+  const created = await post('/api/dispatch', { prompt: '指定模型跑一次', model: 'opencode-go/deepseek-v4.1-flash' })
+  assert.equal(created.status, 202)
+  const task = await created.json()
+  assert.equal(task.model, 'opencode-go/deepseek-v4.1-flash')
+  const waited = await post(`/api/wait/${task.taskId}`, { timeout_ms: 5000 })
+  const out = await waited.json()
+  assert.equal(out.task.status, 'succeeded')
+  assert.equal(out.task.model, 'opencode-go/deepseek-v4.1-flash')
+})
+
 test('事件重放（follow=0）拿到有序事件', async () => {
   const created = await post('/api/dispatch', { prompt: '事件测试' })
   const { taskId } = await created.json()

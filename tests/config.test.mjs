@@ -11,6 +11,7 @@ import {
   isInsidePath,
   resolveConfig,
   resolveDataDir,
+  resolveRuntimeConfig,
 } from '../src/config.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-config-'))
@@ -95,6 +96,18 @@ test('cwd 解析：不传走沙箱；沙箱内放行；外部拒绝；白名单�
 
   const missing = resolve(path.join(allowDir, 'nope'))
   assert.equal(missing.code, 'BRIDGEDECK_CWD_NOT_FOUND')
+})
+
+test('defaultModel：空=继承；非空必须 provider/model；settings 可覆盖', () => {
+  assert.equal(resolveConfig({}, { homeDir: home }).defaultModel, '')
+  assert.equal(resolveConfig({ defaultModel: 'opencode-go/deepseek-v4.1-flash' }, { homeDir: home }).defaultModel, 'opencode-go/deepseek-v4.1-flash')
+  assert.throws(() => resolveConfig({ defaultModel: 'no-slash' }, { homeDir: home }), ConfigError)
+
+  const dataDir = path.join(root, 'data-model')
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ defaultModel: 'deepseek/deepseek-chat' }), 'utf8')
+  const cfg = resolveRuntimeConfig({ dataDir }, { homeDir: home })
+  assert.equal(cfg.defaultModel, 'deepseek/deepseek-chat')
 })
 
 test('ensureRuntimeDirs：建目录、首次生成 token 并复用', () => {

@@ -14,6 +14,7 @@ export function toEngineTask(task) {
     status: task.status ?? null,
     project: task.project ?? null,
     parentTaskId: task.parentTaskId ?? null,
+    model: task.model ?? null,
     resultJson: parseJsonish(task.resultJson),
     resultMarkdown: task.resultMd ?? task.resultMarkdown ?? null,
     createdAt: task.createdAt ?? null,
@@ -30,7 +31,7 @@ function parseJsonish(value) {
   return value
 }
 
-export function createQueries({ store, runner } = {}) {
+export function createQueries({ store, runner, listModels = null, resolveModel = null } = {}) {
   if (!store) throw new Error('createQueries: 缺少 store')
 
   const taskView = (id) => (runner ? runner.status(id) : toEngineTask(store.getTask(id)))
@@ -42,6 +43,22 @@ export function createQueries({ store, runner } = {}) {
     taskView,
     tasksOf,
 
+    /** 宿主可用模型清单（控制台下拉框 / GET /api/models）。 */
+    listModels() {
+      if (typeof listModels !== 'function') {
+        return { available: false, default: null, defaultRef: '', groups: [], reason: '当前运行环境没有宿主模型服务（ctx.llm）' }
+      }
+      return listModels()
+    },
+
+    /** 按优先级解析本次派单的模型（requested > defaultModel > DSH 默认）。 */
+    resolveModel(requested) {
+      if (typeof resolveModel !== 'function') {
+        throw Object.assign(new Error('当前运行环境没有模型解析器'), { code: 'BRIDGEDECK_NO_MODEL' })
+      }
+      return resolveModel(requested)
+    },
+
     summary() {
       const tasks = store.listTasks({ limit: 500 }).map(toEngineTask)
       const byStatus = {}
@@ -52,7 +69,8 @@ export function createQueries({ store, runner } = {}) {
         projects,
         rules: store.listRules().length,
         recent: tasks.slice(0, 10).map((task) => ({
-          taskId: task.id, title: task.title, status: task.status, project: task.project, at: task.timestamp,
+          taskId: task.id, title: task.title, status: task.status, project: task.project,
+          model: task.model ?? null, at: task.timestamp,
         })),
         runner: runner ? runner.stats : null,
       }
@@ -175,6 +193,7 @@ function toView(task) {
     status: task.status,
     project: task.project ?? null,
     parentTaskId: task.parentTaskId ?? null,
+    model: task.model ?? null,
     targetCwd: task.targetCwd,
     sessionId: task.sessionId,
     source: task.source,

@@ -8,6 +8,7 @@ import { createRunner } from './runner/queue.js'
 import { createDshExecutor } from './runner/executor.js'
 import { createApiServer } from './server/http.js'
 import { createQueries } from './engine/queries.js'
+import { listHostModels, resolveModelSelection } from './engine/models.js'
 import { createUiRouter } from './server/ui-router.js'
 
 export const VERSION = '0.2.0'
@@ -28,7 +29,27 @@ export function createRuntime({
 } = {}) {
   const cfg = resolveRuntimeConfig(config, { cwd, homeDir, isWritable })
   const store = openStore({ file: path.join(cfg.dataDir, 'bridgedeck.db'), logger })
-  const exec = executor ?? createDshExecutor({ ctx, logger })
+
+  // 宿主服务按需取（ctx 可能没有某些服务；取不到就返回 undefined，由上层给出明确错误）
+  const hostService = (name) => {
+    try {
+      return ctx && typeof ctx.get === 'function' ? ctx.get(name) : ctx?.[name]
+    } catch {
+      return undefined
+    }
+  }
+  const modelHost = {
+    get llm() { return hostService('llm') },
+    get defaults() { return hostService('agentDefaultModel') },
+  }
+  const resolveModel = (requested) => resolveModelSelection({
+    requested,
+    configured: cfg.defaultModel,
+    defaults: modelHost.defaults,
+    llm: modelHost.llm,
+  })
+
+  const exec = executor ?? createDshExecutor({ ctx, logger, resolveModel })
   const runner = createRunner({
     store,
     executor: exec,
@@ -40,7 +61,12 @@ export function createRuntime({
   })
   runner.engineInfo = { store: store.engine, fts: Boolean(store.fts), executor: exec.kind ?? 'dsh' }
 
-  const queries = createQueries({ store, runner })
+  const queries = createQueries({
+    store,
+    runner,
+    listModels: () => listHostModels({ llm: modelHost.llm, defaults: modelHost.defaults }),
+    resolveModel,
+  })
   const api = createApiServer({ runner, cfg, logger, version, queries })
   const uiRouter = createUiRouter({ queries, runner, cfg, version, logger })
   let started = false

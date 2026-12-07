@@ -14,8 +14,8 @@ const summary = {
   projects: [{ project: 'demo', count: 8, lastAt: '2026-12-07T10:00:00.000Z' }],
   rules: 3,
   recent: [
-    { taskId: 'bd-1', title: '跑第 3 轮', status: 'succeeded', project: 'demo', at: '2026-12-07T10:00:00.000Z' },
-    { taskId: 'bd-2', title: '跑第 4 轮', status: 'failed', project: 'demo', at: '2026-12-07T11:00:00.000Z' },
+    { taskId: 'bd-1', title: '跑第 3 轮', status: 'succeeded', project: 'demo', model: 'opencode-go/deepseek-v4.1-flash', at: '2026-12-07T10:00:00.000Z' },
+    { taskId: 'bd-2', title: '跑第 4 轮', status: 'failed', project: 'demo', model: null, at: '2026-12-07T11:00:00.000Z' },
   ],
 }
 
@@ -116,6 +116,9 @@ test('视图 1 任务总览：卡片 + 最近派单表', () => {
   assert.match(text, /12/)
   assert.match(text, /跑第 3 轮/)
   assert.match(text, /● failed/)
+  // 模型列：有值显示模型，没有则提示"继承默认"
+  assert.match(text, /opencode-go\/deepseek-v4\.1-flash/)
+  assert.match(text, /继承默认/)
   assert.ok(tagsOf(tree).has('table'))
 })
 
@@ -202,9 +205,11 @@ test('面板壳：左侧 7 个中文导航项', () => {
   assert.ok(tagsOf(tree).has('nav'))
 })
 
-test('设置区：数据目录与白名单输入', () => {
+test('设置区：数据目录、默认模型与白名单', () => {
   const text = textOf(render(V.SettingsSection({})))
   assert.match(text, /数据目录/)
+  assert.match(text, /默认模型/)
+  assert.match(text, /继承 DSH 当前默认模型/)
   assert.match(text, /派单白名单/)
   assert.match(text, /下次启动生效/)
 })

@@ -74,6 +74,7 @@ export function createApiServer({ runner, cfg, queries = null, version = '0.1.0'
           targetCwd: body?.target_cwd ?? body?.targetCwd,
           project: body?.project,
           parentTaskId: body?.parent_task_id ?? body?.parentTaskId,
+          model: body?.model,
           source: 'http',
         })
         return sendJson(res, 202, result)
@@ -128,6 +129,9 @@ export function createApiServer({ runner, cfg, queries = null, version = '0.1.0'
 
     // ---- 只读查询（与 MCP 的 bridgedeck_diff / series / check_rules / lineage 同源实现）----
     if (queries) {
+      if (pathname === '/api/models' && method === 'GET') {
+        return sendJson(res, 200, await queries.listModels())
+      }
       if (pathname === '/api/diff' && method === 'GET') {
         const left = url.searchParams.get('left')
         const right = url.searchParams.get('right')

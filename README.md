@@ -90,6 +90,7 @@ npm run check     # scripts/check-release.mjs
 | `dataDir` | 见下 | 数据目录（SQLite、token、沙箱） |
 | `sandboxDir` | `<dataDir>/sandbox` | 派单默认工作目录 |
 | `targetCwdAllowlist` | `[]` | 允许 `target_cwd` 指定的外部工程目录；空 = 只允许沙箱 |
+| `defaultModel` | 空 | 派单默认模型，形如 `opencode-go/deepseek-v4.1-flash`；**空 = 继承 DSH 当前默认模型** |
 | `maxConcurrent` | `2` | 同时执行的派单数 |
 | `taskTimeoutMs` | `1800000` | 单任务超时 |
 | `workspaceTitle` | `BridgeDeck` | 侧边栏独立工作区的名字 |
@@ -115,7 +116,7 @@ MCP 接入、HTTP 降级调用、事件词表、错误码都在 [SKILL.md](skill
 前缀 `/bridgedeck/api`，只做查询与规则/设置保存，**不提供派单与取消**：
 
 ```text
-GET  health · summary · projects · tasks · task/<id> · search
+GET  health · models · summary · projects · tasks · task/<id> · search
 GET  diff?left&right · gate?project · series?metric&project · metrics?project · lineage?project
 GET  rules?project · POST rules · POST rules/delete
 GET  config · POST config（写 <dataDir>/settings.json，下次启动生效）
@@ -132,6 +133,26 @@ GET  config · POST config（写 <dataDir>/settings.json，下次启动生效）
 - 只读观测 + 规则管理 + 设置；**页面不派单**，派单走带 token 的 51688（见「接入指引」里的可复制模板）。
 - 样式只用宿主主题令牌（`--dsw-alias-*`，带兜底值），不 import 任何宿主 UI 包，不写 DOM。
 - 预览：[docs/preview/panel-preview.png](docs/preview/panel-preview.png)。
+
+### 模型选择
+
+派单用哪个模型，三层优先级（取第一个能用的）：
+
+1. 单次派单的 `model` 参数（MCP `bridgedeck_dispatch` / HTTP `POST /api/dispatch`），形如 `provider/model`；
+2. 插件配置 `defaultModel`（设置 → BridgeDeck → 默认模型，或 `cordis.patch.yml`）；
+3. **DSH 自己的部署默认模型**（`ctx.agentDefaultModel`，即用户在 DSH 设置里选的那个）。
+
+三处都空时派单以 `BRIDGEDECK_NO_MODEL` 失败，不会假成功。可用模型清单：
+
+```bash
+curl -s http://127.0.0.1:51688/api/models -H "Authorization: Bearer <token>"
+```
+
+返回宿主 `ctx.llm` 的全部 provider/model 分组 + 当前 DSH 默认项；控制台设置页的下拉框就是它渲染的，
+任务记录里的 `model` 是**执行器实际用上的模型**（解析后回写）。
+
+> 背景：`ctx.agents.create()` **不会**替你选模型，`agentOptions` 为空时 step 准备会以 `NO_ADAPTER` 失败，
+> 表现为「turn 几毫秒就结束、没有任何助手消息」。复盘见 [docs/API-FINDINGS.md](docs/API-FINDINGS.md) §9。
 
 ## 数据模型
 

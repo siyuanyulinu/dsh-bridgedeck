@@ -38,6 +38,14 @@ export function createRunner({
     if (closed) return null
     const stored = store.appendEvent(taskId, event.kind ?? 'event', event)
     const payload = { ...event, seq: stored.seq, at: stored.at }
+    // 执行器解析出真实模型后（status 事件带 model），把任务行的 model 补齐，
+    // 这样总览/详情看到的是"实际用的模型"，而不是派单时的意图。
+    if (payload.model && typeof payload.model === 'string') {
+      const current = store.getTask(taskId)
+      if (current && !current.model) {
+        try { store.updateTask(taskId, { model: payload.model }) } catch { /* 记录失败不影响事件流 */ }
+      }
+    }
     emit(taskId, payload)
     return payload
   }
@@ -50,6 +58,7 @@ export function createRunner({
       status: task.status,
       project: task.project ?? null,
       parentTaskId: task.parentTaskId ?? null,
+      model: task.model ?? null,
       targetCwd: task.targetCwd,
       sessionId: task.sessionId,
       source: task.source,
@@ -62,7 +71,7 @@ export function createRunner({
     }
   }
 
-  function dispatch({ prompt, title, targetCwd, project, parentTaskId, source = 'mcp' } = {}) {
+  function dispatch({ prompt, title, targetCwd, project, parentTaskId, model, source = 'mcp' } = {}) {
     if (closed) throw new Error('BRIDGEDECK_CLOSED: runner 已关闭')
     const text = String(prompt ?? '').trim()
     if (!text) throw new Error('BRIDGEDECK_BAD_INPUT: prompt 不能为空')
@@ -81,6 +90,7 @@ export function createRunner({
       status: 'queued',
       project: project ? String(project).trim() : null,
       parentTaskId: parentTaskId ? String(parentTaskId).trim() : null,
+      model: model ? String(model).trim() || null : null,
       targetCwd: resolvedCwd.cwd,
       sessionId: `bd-${id}`,
       source,

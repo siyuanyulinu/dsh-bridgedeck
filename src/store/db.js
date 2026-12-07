@@ -15,6 +15,7 @@ const TASK_FIELDS = [
   ['status', 'status'],
   ['project', 'project'],
   ['parentTaskId', 'parent_task_id'],
+  ['model', 'model'],
   ['targetCwd', 'target_cwd'],
   ['sessionId', 'session_id'],
   ['source', 'source'],
@@ -80,7 +81,7 @@ function openSqliteStore(file) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY, title TEXT, prompt TEXT, status TEXT,
-      project TEXT, parent_task_id TEXT,
+      project TEXT, parent_task_id TEXT, model TEXT,
       target_cwd TEXT, session_id TEXT, source TEXT,
       created_at TEXT, started_at TEXT, ended_at TEXT,
       result_md TEXT, result_json TEXT, error TEXT
@@ -98,7 +99,7 @@ function openSqliteStore(file) {
     );
   `)
   // P1 的库没有 project/parent_task_id 列：老库原地补列（幂等）
-  for (const [column, ddl] of [['project', 'TEXT'], ['parent_task_id', 'TEXT']]) {
+  for (const [column, ddl] of [['project', 'TEXT'], ['parent_task_id', 'TEXT'], ['model', 'TEXT']]) {
     try {
       const exists = db.prepare('PRAGMA table_info(tasks)').all().some((row) => row.name === column)
       if (!exists) db.exec(`ALTER TABLE tasks ADD COLUMN ${column} ${ddl}`)
@@ -128,7 +129,7 @@ function openSqliteStore(file) {
     createTask(task) {
       insertTask.run(
         task.id, task.title ?? '', task.prompt ?? '', task.status ?? 'queued',
-        task.project ?? null, task.parentTaskId ?? null,
+        task.project ?? null, task.parentTaskId ?? null, task.model ?? null,
         task.targetCwd ?? null, task.sessionId ?? null, task.source ?? null,
         task.createdAt, null, null, null, null, null,
       )

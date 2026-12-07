@@ -82,6 +82,9 @@ const TOOLS = [
       prompt: z.string().describe('要交给 DSH 执行的任务正文（中文或英文均可）'),
       title: z.string().optional().describe('任务短标题，缺省取正文前 60 字'),
       target_cwd: z.string().optional().describe('可选：在哪个绝对路径下执行。仅当它位于受管沙箱或配置白名单内才放行；不传则跑沙箱目录。'),
+      project: z.string().optional().describe('可选：项目名，门禁与指标演化按项目分组'),
+      parent_task_id: z.string().optional().describe('可选：父任务 id，血缘图里的显式父边'),
+      model: z.string().optional().describe('可选：本次派单用的模型，形如 provider/model。不传则用插件 defaultModel，再不然用 DSH 部署默认模型。'),
       wait_ms: z.number().int().min(0).max(600000).optional().describe('可选：派单后顺带等待结果的毫秒数，0 表示立即返回'),
     }),
   },
@@ -250,6 +253,7 @@ async function runTool(name, args = {}, runner, queries = null) {
           targetCwd: args.target_cwd,
           project: args.project,
           parentTaskId: args.parent_task_id,
+          model: args.model,
           source: 'mcp',
         })
       } catch (error) {

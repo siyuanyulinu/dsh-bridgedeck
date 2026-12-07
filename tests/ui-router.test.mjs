@@ -147,6 +147,75 @@ test('设置：写入 settings.json 并回显「下次启动生效」', async ()
   assert.deepEqual(saved.targetCwdAllowlist, [root])
 })
 
+test('GET /models：没有宿主模型服务时优雅降级', async () => {
+  const { status, body } = await get('/bridgedeck/api/models')
+  assert.equal(status, 200)
+  assert.equal(body.available, false)
+  assert.deepEqual(body.groups, [])
+})
+
+test('GET /models：有宿主服务时给出 provider 分组与默认项', async () => {
+  const fakeCtx = {
+    get(name) {
+      if (name === 'llm') {
+        return {
+          listProviders: () => [{ id: 'opencode-go' }, { id: 'deepseek' }],
+          listModels: async (id) => (id === 'opencode-go' ? [{ id: 'deepseek-v4.1-flash', name: 'Flash' }] : [{ id: 'deepseek-chat' }]),
+        }
+      }
+      if (name === 'agentDefaultModel') {
+        return { currentSelection: () => ({ provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) }
+      }
+      return undefined
+    },
+  }
+  const { createRuntime } = await import('../src/runtime.js')
+  const { createMockExecutor } = await import('../src/runner/executor.js')
+  const rt2 = createRuntime({
+    ctx: fakeCtx,
+    executor: createMockExecutor({ delayMs: 1 }),
+    config: { dataDir: path.join(root, 'data-catalog'), port: 0 },
+    logger: silent,
+    cwd: root,
+    homeDir: path.join(root, 'home'),
+  })
+  await rt2.start()
+  const server2 = http.createServer((req, res) => rt2.uiRouter(req, res))
+  await new Promise((resolve) => server2.listen(0, '127.0.0.1', resolve))
+  try {
+    const res = await fetch(`http://127.0.0.1:${server2.address().port}/bridgedeck/api/models`)
+    const body = await res.json()
+    assert.equal(body.available, true)
+    assert.equal(body.defaultRef, 'opencode-go/deepseek-v4.1-flash')
+    assert.deepEqual(body.groups.map((group) => group.id), ['deepseek', 'opencode-go'])
+    assert.deepEqual(body.groups[1].models, [{ id: 'deepseek-v4.1-flash', name: 'Flash' }])
+  } finally {
+    await new Promise((resolve) => server2.close(resolve))
+    await rt2.stop()
+  }
+})
+
+test('默认模型：config 读写落盘 + 非法值 400', async () => {
+  const before = await get('/bridgedeck/api/config')
+  assert.equal(before.body.defaultModel, '')
+  const saved = await post('/bridgedeck/api/config', { defaultModel: 'opencode-go/deepseek-v4.1-flash' })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.saved.defaultModel, 'opencode-go/deepseek-v4.1-flash')
+  const onDisk = JSON.parse(fs.readFileSync(saved.body.files[0], 'utf8'))
+  assert.equal(onDisk.defaultModel, 'opencode-go/deepseek-v4.1-flash')
+  const restored = await post('/bridgedeck/api/config', { defaultModel: '' })
+  assert.equal(restored.status, 200)
+  assert.equal(restored.body.saved.defaultModel, '')
+  assert.equal((await post('/bridgedeck/api/config', { defaultModel: 'no-slash' })).status, 400)
+})
+
+test('总览里能看到任务实际使用的模型', async () => {
+  rt.store.updateTask('t2', { model: 'opencode-go/deepseek-v4.1-flash' })
+  const { body } = await get('/bridgedeck/api/summary')
+  const row = body.recent.find((item) => item.taskId === 't2')
+  assert.equal(row.model, 'opencode-go/deepseek-v4.1-flash')
+})
+
 test('未知接口 404、缺参数 400', async () => {
   assert.equal((await get('/bridgedeck/api/nope')).status, 404)
   assert.equal((await get('/bridgedeck/api/diff?left=t1')).status, 400)

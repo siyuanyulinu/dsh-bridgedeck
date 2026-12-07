@@ -182,3 +182,37 @@ tool.call.images · tool.call.toolview
 | 已装参考插件 | `dsh-as-mcp-server` 0.1.4、`dsh-better-sidebar` 0.33.0 |
 
 升级 DSH 后需要重跑 `probe*.mjs` 并更新本文件；所有对 DSH 的调用都收敛在 `src/compat.js` 一层。
+
+## 9. 模型路由：为什么 `agents.create` 会几乎立刻空转（真机首单复盘）
+
+真机首单 `bd-000tpof2g-19ab38`（2026-12-07）跑通了隔离会话，但 `turn-start` → `turn-end` 只有 **3ms**，
+`assistantMessages: 0`，任务却报 `succeeded`。现场证据：
+
+- 会话头：`{"type":"session","version":4,"id":"bd-bd-000tpof2g-19ab38","cwd":"<dataDir>\\sandbox",...}`
+- 事件序列（插件侧记录）：`status(queued,running,creating-session)` → `session(permission/preset, sandbox/mode, approval/policy)`
+  → `agent-ready` → `agent/inbox/spliced` → `turn-start` → `agent/inbox/spliced` → `turn-end` → `result(空)`。
+- 全程没有 `assistant/message`，也没有模型请求的痕迹。
+
+根因：**`agents.create()` 不会替你选模型**。
+
+- `@deepseek-ai/dsh-agent-loop` README 写明：`agents[].provider` / `agents[].model` 是"step preparation 之前必须齐全"的两项，
+  未处理的路由会以 `NO_ADAPTER` 失败。
+- `@deepseek-ai/dsh-api-session-controller` 自己就是这么补的：`lib/index.js:434` 起用
+  `this.ctx.agentDefaultModel.currentSelection()` 的 `provider` / `model` / `reasoningEffort` 填充会话默认。
+- 我们第一版传的是 `agentOptions: {}`，于是 step 准备失败、turn 立即收口；而 `readResult()` 只数消息，
+  于是空结果被当成成功。
+
+修复（本仓库 `src/runner/executor.js` + `src/engine/models.js`）：
+
+1. 模型路由优先级 **单次派单 `model` > 插件配置 `defaultModel` > `ctx.agentDefaultModel.currentSelection()`**，
+   解析结果写进 `agentOptions: { provider, model[, reasoningEffort] }`；
+2. 三处都拿不到就抛 `BRIDGEDECK_NO_MODEL`，不再空转；
+3. `assistantMessages === 0` 视为失败（`BRIDGEDECK_EMPTY_RESULT`），错误里带模型与会话 id；
+4. 先等这一轮的 `turn/end`（有上限）再 `whenIdle()`，避免"turn 还没开始就当空闲"的竞态。
+
+可用模型清单的宿主来源（控制台下拉框与 `GET /bridgedeck/api/models`）：
+
+- `ctx.llm.listProviders()` → `[{ id, name }]`
+- `ctx.llm.listModels(providerId)` → `[{ id, name }]`
+- 默认项：`ctx.agentDefaultModel.currentSelection()`
+- 参考实现：`dsh-api-session-controller/lib/index.js:524` 的 `buildModelCatalog()`（同三个调用拼装，未导出，故本仓库自建同构实现）

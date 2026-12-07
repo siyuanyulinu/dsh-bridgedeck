@@ -8,6 +8,17 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { clampInt, normalizeAbsPath } from './util.js'
+import { parseModelRef } from './engine/models.js'
+
+/** 配置里的 defaultModel：空串合法（= 继承 DSH 默认），非空必须是 provider/model。 */
+function normalizeModelRef(value) {
+  if (value === undefined || value === null) return ''
+  const raw = String(value).trim()
+  if (!raw) return ''
+  const parsed = parseModelRef(raw)
+  if (!parsed) throw new ConfigError(`defaultModel 必须是 provider/model 形式（或留空继承 DSH 默认），收到 "${raw}"`)
+  return `${parsed.provider}/${parsed.model}`
+}
 
 export const DEFAULT_CONFIG = Object.freeze({
   host: '127.0.0.1',
@@ -19,6 +30,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   maxConcurrent: 2,
   taskTimeoutMs: 30 * 60 * 1000,
   workspaceTitle: 'BridgeDeck',
+  defaultModel: '',
 })
 
 /** 已知会撞车的端口：本机已装插件 + 常见服务。配成这些值直接拒绝启动。 */
@@ -129,6 +141,8 @@ export function resolveConfig(raw = {}, ctxEnv = {}) {
     workspaceTitle: typeof merged.workspaceTitle === 'string' && merged.workspaceTitle.trim()
       ? merged.workspaceTitle.trim()
       : DEFAULT_CONFIG.workspaceTitle,
+    // 空 = 继承 DSH 部署默认模型；非空必须是 provider/model
+    defaultModel: normalizeModelRef(merged.defaultModel),
   }
   if (problems.length) throw new ConfigError(problems.join('；'))
   return cfg
@@ -191,6 +205,11 @@ export function resolveRuntimeConfig(raw = {}, ctxEnv = {}) {
     try {
       cfg = resolveConfig({ ...raw, dataDir: String(settings.dataDir).trim() }, ctxEnv)
     } catch { /* 设置里的目录非法就忽略，回退 yml */ }
+  }
+  if (typeof settings?.defaultModel === 'string') {
+    try {
+      cfg = { ...cfg, defaultModel: normalizeModelRef(settings.defaultModel) }
+    } catch { /* 设置里的模型写法非法就忽略，回退 yml */ }
   }
   if (Array.isArray(settings?.targetCwdAllowlist)) {
     const allow = []

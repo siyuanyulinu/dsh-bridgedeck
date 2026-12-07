@@ -176,6 +176,16 @@ test('waitFor：since 游标只返回增量', async () => {
   store.close()
 })
 
+test('派单可以指定模型，并原样记进任务', async () => {
+  const { store, runner } = makeRunner()
+  const task = runner.dispatch({ prompt: '用指定模型跑', model: 'opencode-go/deepseek-v4.1-flash' })
+  assert.equal(task.model, 'opencode-go/deepseek-v4.1-flash')
+  assert.equal(runner.status(task.taskId).model, 'opencode-go/deepseek-v4.1-flash')
+  await untilDone(runner, task.taskId)
+  runner.close()
+  store.close()
+})
+
 test('入参校验：空 prompt 拒绝；target_cwd 越界拒绝', () => {
   const { store, runner } = makeRunner({
     extra: {

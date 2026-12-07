@@ -8,6 +8,7 @@
 // 避免页面被第三方脚本借道驱动 agent。
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
+import { normalizeDefaultModel } from '../engine/models.js'
 
 const MAX_BODY = 256 * 1024
 
@@ -19,6 +20,7 @@ export function createUiRouter({ queries, runner, cfg, version = '0.2.0', logger
     ok: true, version, dataDir: cfg.dataDir, sandboxDir: cfg.sandboxDir,
     targetCwdAllowlist: cfg.targetCwdAllowlist, engines: runner?.engineInfo ?? null,
   }))
+  on('GET', /^\/bridgedeck\/api\/models$/, () => queries.listModels())
   on('GET', /^\/bridgedeck\/api\/summary$/, () => queries.summary())
   on('GET', /^\/bridgedeck\/api\/projects$/, () => ({ projects: queries.projects() }))
 
@@ -82,6 +84,7 @@ export function createUiRouter({ queries, runner, cfg, version = '0.2.0', logger
     dataDir: cfg.dataDir,
     sandboxDir: cfg.sandboxDir,
     targetCwdAllowlist: cfg.targetCwdAllowlist,
+    defaultModel: cfg.defaultModel,
     port: cfg.port,
     host: cfg.host,
     note: '在这里改动会在下次启动插件时生效（写入 <dataDir>/settings.json）。',
@@ -161,6 +164,13 @@ export async function saveSettings(cfg, body) {
       .map((item) => item.trim())
   }
   if (typeof body.dataDir === 'string' && body.dataDir.trim()) next.dataDir = body.dataDir.trim()
+  if (typeof body.defaultModel === 'string') {
+    try {
+      next.defaultModel = normalizeDefaultModel(body.defaultModel)
+    } catch (error) {
+      throw Object.assign(new Error(String(error?.message ?? error)), { status: 400, code: 'BRIDGEDECK_MODEL_INVALID' })
+    }
+  }
   const content = `${JSON.stringify({ ...next, updatedAt: new Date().toISOString() }, null, 2)}\n`
   const targets = [path.join(cfg.dataDir, 'settings.json')]
   if (next.dataDir) targets.push(path.join(next.dataDir, 'settings.json'))

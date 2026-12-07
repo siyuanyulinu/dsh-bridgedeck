@@ -1,12 +1,15 @@
 // 执行器：把「一条派单」跑成一个 DSH 隔离会话。
 //
-// 真执行器只依赖两个宿主服务（见 docs/API-FINDINGS.md §1）：
+// 真执行器只依赖三个宿主服务（见 docs/API-FINDINGS.md §1、§9）：
 //   ctx.agents.create({ sessionId, meta:{cwd}, agentOptions })
 //   handle.agent.followup(...) / whenIdle() / cancel(...) / handle.dispose()
+//   ctx.agentDefaultModel.currentSelection()（模型兜底） —— agentOptions 为空会 NO_ADAPTER，
+//   表现为 turn 秒结束、assistantMessages=0，所以这里必须显式给模型路由。
 // 事件面用一次全局 `session/event` 订阅按 sessionId 路由（不劫持任何改写型钩子）。
 //
 // 测试用 createMockExecutor()，与真执行器同接口，不需要 DSH。
 import { collectText, describeShape, extractToolInfo, normalizeSessionEvent } from './shapes.js'
+import { ModelError, formatModelRef, parseModelRef } from '../engine/models.js'
 
 export class BridgeDeckExecutorError extends Error {
   constructor(message, code = 'BRIDGEDECK_EXECUTOR') {
@@ -44,7 +47,7 @@ export function toBridgeEvent(ev) {
   }
 }
 
-export function createDshExecutor({ ctx, logger = console } = {}) {
+export function createDshExecutor({ ctx, logger = console, resolveModel = null, turnGraceMs = 5000 } = {}) {
   const routes = new Map() // sessionId → onEvent
   let probed = false
   let subscribed = false
@@ -101,9 +104,17 @@ export function createDshExecutor({ ctx, logger = console } = {}) {
     start({ task, prompt, cwd, onEvent }) {
       ensureSubscribed()
       const sessionId = `bd-${task.id}`
-      routes.set(sessionId, onEvent)
       let cancelled = false
       let handle = null
+      let onTurnEnd = null
+
+      // 把 turn-end 单独抽出来做「本轮真的跑完了」的信号；
+      // 否则 whenIdle() 可能在 followup 的 turn 还没开始时就返回（首测的空转就是这样）。
+      const emit = (event) => {
+        if (event?.status === 'turn-end' && onTurnEnd) onTurnEnd()
+        onEvent(event)
+      }
+      routes.set(sessionId, emit)
 
       const promise = (async () => {
         const agents = service('agents')
@@ -113,26 +124,56 @@ export function createDshExecutor({ ctx, logger = console } = {}) {
             'BRIDGEDECK_NO_AGENT_SERVICE',
           )
         }
-        onEvent({ kind: 'status', status: 'creating-session', sessionId })
+
+        // ---- 模型路由：单次派单 > 插件 defaultModel > DSH 部署默认 ----
+        const selection = await resolveSelection(resolveModel, task.model)
+        onEvent({ kind: 'status', status: 'model-selected', model: selection.ref, source: selection.source })
+        onEvent({ kind: 'status', status: 'creating-session', sessionId, model: selection.ref })
+
         handle = await agents.create({
           sessionId,
           // meta.cwd 必须是绝对路径（dsh-session 校验），派单就在这个目录里干活
           meta: { cwd },
-          agentOptions: {},
+          // 空 agentOptions 会让 step 无法准备（NO_ADAPTER）→ 秒结束的空 turn
+          agentOptions: agentOptionsOf(selection),
         })
-        onEvent({ kind: 'status', status: 'agent-ready', sessionId })
+        onEvent({ kind: 'status', status: 'agent-ready', sessionId, model: selection.ref })
 
         await handle.agent.followup({
           content: [{ type: 'text', text: prompt }],
           source: { kind: 'bridgedeck' },
         })
+
+        // 等这一轮的 turn/end（有上限），再等整体静默；两步都不省。
+        let turnEnded = false
+        let releaseTurn = null
+        onTurnEnd = () => { turnEnded = true; releaseTurn?.() }
+        if (!turnEnded) {
+          await Promise.race([new Promise((resolve) => { releaseTurn = resolve }), delay(turnGraceMs)])
+        }
+        onTurnEnd = null
         await handle.agent.whenIdle()
 
         if (cancelled) throw new BridgeDeckExecutorError('任务已取消', 'BRIDGEDECK_CANCELLED')
         const result = readResult(service('sessions'), sessionId)
-        onEvent({ kind: 'result', markdown: result.markdown, json: result.json })
+        result.json.model = selection.ref
+        result.json.modelSource = selection.source
+        if (result.json.assistantMessages === 0) {
+          throw new BridgeDeckExecutorError(
+            `派单没有产生任何助手消息（模型 ${selection.ref}，来源 ${selection.source}，`
+            + `会话 ${sessionId}）。常见原因：模型路由不可用（NO_ADAPTER）、模型没有凭据、或这一轮被上游拒绝。`
+            + '检查 DSH 日志里的 agent/error，或在派单时用 model 参数换一个模型重试。',
+            'BRIDGEDECK_EMPTY_RESULT',
+          )
+        }
+        emit({ kind: 'result', markdown: result.markdown, json: result.json })
         return result
-      })().finally(() => {
+      })().catch((error) => {
+        if (error?.code === 'BRIDGEDECK_EMPTY_RESULT' || error?.code?.startsWith?.('BRIDGEDECK_MODEL')) {
+          onEvent({ kind: 'status', status: 'model-error', error: String(error.message ?? error) })
+        }
+        throw error
+      }).finally(() => {
         routes.delete(sessionId)
         try {
           const disposing = handle?.dispose?.()
@@ -153,6 +194,35 @@ export function createDshExecutor({ ctx, logger = console } = {}) {
       disposeSubscription()
     },
   }
+}
+
+/** 没注入 resolveModel 时（单测 / 无宿主）：只认显式 provider/model，否则明确报错。 */
+async function resolveSelection(resolveModel, requested) {
+  if (typeof resolveModel === 'function') {
+    const selection = await resolveModel(requested)
+    return { ...selection, ref: selection.ref || formatModelRef(selection) }
+  }
+  const parsed = parseModelRef(requested)
+  if (!parsed) {
+    throw new ModelError(
+      '这个执行器没有装配模型解析器（resolveModel），只能在派单时显式给 model=provider/model。',
+      'BRIDGEDECK_NO_MODEL',
+    )
+  }
+  return { ...parsed, source: 'requested', ref: formatModelRef(parsed) }
+}
+
+function agentOptionsOf(selection) {
+  const options = { provider: selection.provider, model: selection.model }
+  if (selection.reasoningEffort) options.reasoningEffort = selection.reasoningEffort
+  return options
+}
+
+function delay(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    if (typeof timer.unref === 'function') timer.unref()
+  })
 }
 
 /** 从会话日志里取最后一条 assistant 文本，作为结构化回执。 */

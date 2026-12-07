@@ -419,6 +419,7 @@ window.__ModuleLoader__.load({
               { key: 'taskId', title: '任务', render: (row) => h('code', { style: S.code }, row.taskId) },
               { key: 'title', title: '标题', render: (row) => h('span', { style: { fontWeight: 500 } }, row.title) },
               { key: 'project', title: '项目', render: (row) => (row.project ? h(Pill, { tone: 'accent' }, row.project) : h('span', { style: S.muted }, '—')) },
+              { key: 'model', title: '模型', render: (row) => (row.model ? h('code', { style: S.code }, row.model) : h('span', { style: S.muted }, '继承默认')) },
               { key: 'status', title: '状态', render: (row) => h(StatusDot, { status: row.status }) },
               { key: 'at', title: '时间', align: 'right', render: (row) => h('span', { style: S.muted }, shortTime(row.at)) },
             ],
@@ -920,19 +921,23 @@ window.__ModuleLoader__.load({
     // 设置页配置区（settings.section）
     function SettingsSection() {
       const cfg = useApi(() => api.request('config'), [])
+      const models = useApi(() => api.request('models'), [])
       const [allowlist, setAllowlist] = React.useState(null)
       const [dataDir, setDataDir] = React.useState('')
+      const [defaultModel, setDefaultModel] = React.useState('')
       const [said, setSaid] = React.useState('')
       React.useEffect(() => {
         if (!cfg.data) return
         setDataDir(cfg.data.dataDir ?? '')
         setAllowlist((cfg.data.targetCwdAllowlist ?? []).join('\n'))
+        setDefaultModel(cfg.data.defaultModel ?? '')
       }, [cfg.data])
       const save = async () => {
         try {
           await api.request('config', {
             body: {
               dataDir,
+              defaultModel,
               targetCwdAllowlist: String(allowlist ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
             },
           })
@@ -941,9 +946,12 @@ window.__ModuleLoader__.load({
           setSaid(`保存失败：${error.message ?? error}`)
         }
       }
+      const catalog = models.data
+      const groups = catalog?.groups ?? []
+      const known = groups.some((group) => group.models.some((model) => `${group.id}/${model.id}` === defaultModel))
       return h('div', { style: { padding: '4px 0', maxWidth: 720 } },
         h('div', { style: { ...S.notice, marginBottom: 18 } },
-          'BridgeDeck 的数据目录与派单白名单。改动写入 <dataDir>/settings.json，下次启动生效（不会热改正在运行的插件）。'),
+          'BridgeDeck 的数据目录、默认模型与派单白名单。改动写入 <dataDir>/settings.json，下次启动生效（不会热改正在运行的插件）。'),
         h(Section, { title: '数据目录' },
           h('input', {
             'aria-label': '数据目录',
@@ -954,6 +962,30 @@ window.__ModuleLoader__.load({
             onChange: (event) => setDataDir(event.target.value),
             placeholder: '留空则按默认规则推断…',
           })),
+        h(Section, {
+          title: '默认模型',
+          hint: catalog?.available
+            ? '派单未指定 model 时用它；留空则继承 DSH 当前默认模型'
+            : '宿主没有提供模型服务（ctx.llm），只能继承 DSH 默认或按次指定',
+        },
+          h('select', {
+            'aria-label': '默认模型',
+            style: { ...S.input, width: '100%', boxSizing: 'border-box' },
+            value: defaultModel,
+            onChange: (event) => setDefaultModel(event.target.value),
+          },
+            h('option', { value: '' },
+              `继承 DSH 当前默认模型${catalog?.defaultRef ? `（${catalog.defaultRef}）` : ''}`),
+            ...(defaultModel && !known ? [h('option', { key: '__custom', value: defaultModel }, `${defaultModel}（自定义）`)] : []),
+            ...groups.flatMap((group) => group.models.map((model) => h('option', {
+              key: `${group.id}/${model.id}`,
+              value: `${group.id}/${model.id}`,
+            }, `${group.id}/${model.id}${model.name && model.name !== model.id ? ` · ${model.name}` : ''}`))),
+            ),
+          groups.length === 0
+            ? h('div', { style: { ...S.muted, fontSize: 12, marginTop: 6 } }, '没有从宿主读到可用模型列表；可以先留空，按次派单时再用 model 参数指定。')
+            : h('div', { style: { ...S.muted, fontSize: 12, marginTop: 6 } },
+              `共 ${groups.reduce((sum, group) => sum + group.models.length, 0)} 个模型，来自 ${groups.length} 个 provider`)),
         h(Section, { title: '派单白名单', hint: '每行一个绝对路径；留空 = 只允许沙箱' },
           h('textarea', {
             'aria-label': '派单白名单',
