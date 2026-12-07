@@ -13,16 +13,23 @@
   },
   "files": [
     "src",
+    "assets",
     "docs",
     "skills",
     "scripts",
     "tools",
     "locale",
     "cordis.patch.yml",
+    "screenshots.json",
     "README.md",
     "LICENSE",
     "icon.svg"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/siyuanyulinu/dsh-bridgedeck.git"
+  },
+  "homepage": "https://github.com/siyuanyulinu/dsh-bridgedeck#readme",
   "engines": {
     "node": ">=22.19"
   },
