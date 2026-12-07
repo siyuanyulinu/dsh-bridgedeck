@@ -177,14 +177,16 @@ const html = `<!doctype html>
   .hero h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; }
   .hero p { margin: 0; color: #59636e; font-size: 12.5px; }
   .tag { font-size: 11.5px; color: #59636e; border: 1px solid #e2e6eb; background: #fff; border-radius: 999px; padding: 3px 11px; }
-  .app { display: flex; background: #fff; border: 1px solid #e5e8ec; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(24, 28, 32, .05); }
-  .nav { width: 184px; flex: 0 0 184px; border-right: 1px solid #eaecef; padding: 16px 10px; background: #f6f8fa; }
-  .nav-title { font-size: 13px; font-weight: 600; color: #181c20; padding: 2px 10px 12px; }
-  .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 7px; color: #59636e; font-size: 13px; margin-bottom: 2px; }
+  .app { display: flex; flex-direction: column; background: #fff; border: 1px solid #e5e8ec; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(24, 28, 32, .05); }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid #eaecef; padding: 10px 24px; background: #f6f8fa; }
+  .topbar-left { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .nav-title { font-size: 13.5px; font-weight: 600; color: #181c20; }
+  .nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .nav-item { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 7px; color: #59636e; font-size: 12.5px; }
   .nav-item.active { background: #ffffff; color: #181c20; font-weight: 600; box-shadow: 0 1px 2px rgba(24, 28, 32, .06); }
   .nav-item.active::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: #2563eb; display: inline-block; }
-  .nav-foot { margin-top: 12px; padding: 7px 10px; font-size: 12px; color: #818b98; }
-  .content { flex: 1; min-width: 0; padding: 20px 26px 28px; background: #ffffff; }
+  .nav-foot { font-size: 12px; color: #818b98; }
+  .content { flex: 1; min-width: 0; padding: 22px 28px 32px; background: #ffffff; }
   .shot { border-bottom: 1px solid #f0f2f5; padding: 10px 0 24px; margin-bottom: 10px; }
   .shot:last-child { border-bottom: 0; margin-bottom: 0; }
   .shot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
@@ -200,7 +202,7 @@ const html = `<!doctype html>
     <div class="tag">静态预览 · 非装机截图</div>
   </div>
   <div class="app">
-    <div class="nav"><div class="nav-title">BridgeDeck</div>${nav}<div class="nav-foot">刷新</div></div>
+    <div class="topbar"><div class="topbar-left"><div class="nav-title">BridgeDeck</div><div class="nav">${nav}</div></div><div class="nav-foot">刷新</div></div>
     <div class="content">${blocks}</div>
   </div>
   <p class="foot">生成：<code>node tests/preview.mjs</code> · 真实运行时一个视图占满内容区，这里为了截图把 7 个视图顺序平铺。</p>

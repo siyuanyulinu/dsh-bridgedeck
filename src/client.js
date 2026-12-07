@@ -44,27 +44,33 @@ window.__ModuleLoader__.load({
 
     const S = {
       root: {
-        display: 'flex', height: '100%', minHeight: 0,
+        display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0,
         color: C.text, background: C.surface,
         fontSize: 'var(--dsh-content-font-size, 13px)',
         lineHeight: 1.55,
       },
-      nav: {
-        width: 184, flex: '0 0 184px',
+      topbar: {
+        flex: '0 0 auto',
         background: C.subtle,
-        borderRight: `1px solid ${C.border}`,
-        padding: '16px 10px 12px',
-        display: 'flex', flexDirection: 'column', gap: 2,
-        boxSizing: 'border-box', overflowY: 'auto',
+        borderBottom: `1px solid ${C.border}`,
+        padding: '10px 24px',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+        flexWrap: 'wrap',
+      },
+      topbarLeft: {
+        display: 'flex', alignItems: 'center', gap: 18, minWidth: 0, flexWrap: 'wrap',
       },
       navBrand: {
-        fontSize: 13, fontWeight: 600, letterSpacing: '-0.01em',
-        color: C.text, padding: '2px 10px 12px',
+        fontSize: 13.5, fontWeight: 600, letterSpacing: '-0.01em',
+        color: C.text, whiteSpace: 'nowrap',
+      },
+      nav: {
+        display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap',
       },
       navItem: (active) => ({
-        display: 'flex', alignItems: 'center', gap: 8,
-        width: '100%', textAlign: 'left', border: 0, cursor: 'pointer',
-        padding: '7px 10px', borderRadius: 7, fontSize: 13,
+        display: 'inline-flex', alignItems: 'center', gap: 6,
+        border: 0, cursor: 'pointer', whiteSpace: 'nowrap',
+        padding: '6px 11px', borderRadius: 7, fontSize: 12.5,
         background: active ? C.surface : 'transparent',
         color: active ? C.text : C.dim,
         fontWeight: active ? 600 : 400,
@@ -75,15 +81,12 @@ window.__ModuleLoader__.load({
         width: 5, height: 5, borderRadius: 99, flexShrink: 0,
         background: active ? C.accent : 'transparent',
       }),
-      main: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, background: C.surface },
-      header: {
-        padding: '16px 26px 14px',
-        borderBottom: `1px solid ${C.borderSoft}`,
-        display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12,
+      topbarRight: {
+        display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
       },
-      h1: { fontSize: 15.5, margin: 0, fontWeight: 600, letterSpacing: '-0.01em' },
+      main: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, background: C.surface },
       sub: { fontSize: 12, color: C.faint },
-      body: { padding: '20px 26px 32px', overflowY: 'auto', minHeight: 0 },
+      body: { padding: '22px 28px 36px', overflowY: 'auto', minHeight: 0, flex: 1 },
       row: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' },
       // 横贯统计条（无卡片套盒，纯 hairline 分隔）
       strip: {
@@ -881,25 +884,25 @@ window.__ModuleLoader__.load({
       const data = state.data ? { ...state.data, ...Extra } : (view.id === 'search' ? { ...Extra, q: '' } : null)
 
       return h('div', { style: S.root },
-        h('nav', { style: S.nav, 'aria-label': 'BridgeDeck 导航' },
-          h('div', { style: S.navBrand }, 'BridgeDeck'),
-          ...VIEWS.map((item) => {
-            const isActive = item.id === view.id
-            return h('button', {
-              key: item.id,
-              type: 'button',
-              'aria-current': isActive ? 'page' : undefined,
-              style: S.navItem(isActive),
-              onClick: () => setActive(item.id),
-            }, h('span', { style: S.navDot(isActive), 'aria-hidden': 'true' }), item.label)
-          }),
-          h('div', { style: { flex: 1 } }),
-          h('button', { type: 'button', style: { ...S.btn, width: '100%', textAlign: 'center' }, onClick: state.refresh }, '刷新')),
-        h('div', { style: S.main },
-          h('header', { style: S.header },
-            h('h1', { style: S.h1 }, view.label),
+        h('header', { style: S.topbar },
+          h('div', { style: S.topbarLeft },
+            h('span', { style: S.navBrand }, 'BridgeDeck'),
+            h('nav', { style: S.nav, 'aria-label': 'BridgeDeck 导航' },
+              ...VIEWS.map((item) => {
+                const isActive = item.id === view.id
+                return h('button', {
+                  key: item.id,
+                  type: 'button',
+                  'aria-current': isActive ? 'page' : undefined,
+                  style: S.navItem(isActive),
+                  onClick: () => setActive(item.id),
+                }, h('span', { style: S.navDot(isActive), 'aria-hidden': 'true' }), item.label)
+              }))),
+          h('div', { style: S.topbarRight },
             h('span', { style: S.sub },
-              state.loading ? '读取中…' : active === 'access' ? '只读观测（派单走 51688）' : '本机 SQLite 实时观测')),
+              state.loading ? '读取中…' : active === 'access' ? '只读观测（派单走 51688）' : '本机 SQLite 实时观测'),
+            h('button', { type: 'button', style: { ...S.btn, padding: '4px 10px' }, onClick: state.refresh }, '刷新'))),
+        h('div', { style: S.main },
           h('div', { style: S.body }, h(view.View, { data, error: state.error }))))
     }
 
