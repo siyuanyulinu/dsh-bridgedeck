@@ -867,6 +867,59 @@ window.__ModuleLoader__.load({
       const view = VIEWS.find((item) => item.id === active) ?? VIEWS[0]
       const state = useApi(() => view.load(api, query[view.id]), [view.id, JSON.stringify(query[view.id] ?? {})])
 
+      // 顶栏实时心跳：每 3 秒拉一次 /health，一眼看到 BridgeDeck 在不在跑、有没有任务在执行
+      const [live, setLive] = React.useState({ online: null, running: 0, queued: 0, port: null, dataDir: '' })
+      React.useEffect(() => {
+        let alive = true
+        const poll = async () => {
+          try {
+            const info = await api.request('health')
+            if (!alive) return
+            setLive({
+              online: Boolean(info?.ok),
+              running: info?.stats?.running ?? 0,
+              queued: info?.stats?.queued ?? 0,
+              port: info?.port ?? null,
+              dataDir: info?.dataDir ?? '',
+            })
+          } catch {
+            if (alive) setLive((prev) => ({ ...prev, online: false, running: 0, queued: 0 }))
+          }
+        }
+        poll()
+        const timer = typeof setInterval === 'function' ? setInterval(poll, 3000) : null
+        return () => {
+          alive = false
+          if (timer !== null && typeof clearInterval === 'function') clearInterval(timer)
+        }
+      }, [])
+
+      // 顶栏显眼模型切换：自动读取 DSH 全部订阅模型（含 opencode-go 等），切换即保存
+      const modelsApi = useApi(() => api.request('models'), [])
+      const cfgApi = useApi(() => api.request('config'), [])
+      const [selectedModel, setSelectedModel] = React.useState('')
+      const [modelSaved, setModelSaved] = React.useState('')
+      React.useEffect(() => {
+        if (cfgApi.data) setSelectedModel(cfgApi.data.defaultModel ?? '')
+      }, [cfgApi.data])
+      const onChangeModel = async (event) => {
+        const nextModel = event.target.value
+        setSelectedModel(nextModel)
+        setModelSaved('保存中…')
+        try {
+          await api.request('config', {
+            body: {
+              dataDir: cfgApi.data?.dataDir ?? '',
+              targetCwdAllowlist: cfgApi.data?.targetCwdAllowlist ?? [],
+              defaultModel: nextModel,
+            },
+          })
+          setModelSaved('已保存')
+        } catch (error) {
+          setModelSaved(`失败：${error.message ?? error}`)
+        }
+      }
+
       const pick = (patch) => setQuery((prev) => ({ ...prev, [view.id]: { ...(prev[view.id] ?? {}), ...patch } }))
 
       const Extra = {
@@ -884,6 +937,18 @@ window.__ModuleLoader__.load({
 
       const data = state.data ? { ...state.data, ...Extra } : (view.id === 'search' ? { ...Extra, q: '' } : null)
 
+      const liveTone = live.online === false ? 'error' : live.running > 0 ? 'accent' : live.online === true ? 'ok' : 'dim'
+      const liveText = live.online === false
+        ? '● 离线'
+        : live.running > 0
+          ? `● 执行中 ${live.running}${live.queued > 0 ? ` · 排队 ${live.queued}` : ''}`
+          : live.online === true
+            ? `● 运行中 · 空闲`
+            : '● 检测中…'
+      const catalog = modelsApi.data
+      const groups = catalog?.groups ?? []
+      const known = groups.some((group) => group.models.some((model) => `${group.id}/${model.id}` === selectedModel))
+
       return h('div', { style: S.root },
         h('header', { style: S.topbar },
           h('div', { style: S.topbarLeft },
@@ -900,8 +965,26 @@ window.__ModuleLoader__.load({
                 }, h('span', { style: S.navDot(isActive), 'aria-hidden': 'true' }), item.label)
               }))),
           h('div', { style: S.topbarRight },
-            h('span', { style: S.sub },
-              state.loading ? '读取中…' : active === 'access' ? '只读观测（派单走 51688）' : '本机 SQLite 实时观测'),
+            h('span', {
+              style: S.pill(liveTone),
+              title: live.port ? `127.0.0.1:${live.port}${live.dataDir ? ` · ${live.dataDir}` : ''}` : 'BridgeDeck 服务状态',
+            }, liveText),
+            h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.dim } },
+              h('span', null, '模型'),
+              h('select', {
+                'aria-label': '默认模型',
+                style: { ...S.input, minWidth: 160, maxWidth: 230, padding: '4px 8px', fontSize: 12 },
+                value: selectedModel,
+                onChange: onChangeModel,
+              },
+                h('option', { value: '' },
+                  `继承 DSH 默认${catalog?.defaultRef ? ` (${catalog.defaultRef})` : ''}`),
+                ...(selectedModel && !known ? [h('option', { key: '__custom', value: selectedModel }, selectedModel)] : []),
+                ...groups.flatMap((group) => group.models.map((model) => h('option', {
+                  key: `${group.id}/${model.id}`,
+                  value: `${group.id}/${model.id}`,
+                }, `${group.id}/${model.id}`))))),
+            modelSaved ? h('span', { 'aria-live': 'polite', style: { fontSize: 11.5, color: C.dim } }, modelSaved) : null,
             h('button', { type: 'button', style: { ...S.btn, padding: '4px 10px' }, onClick: state.refresh }, '刷新'))),
         h('div', { style: S.main },
           h('div', { style: S.body }, h(view.View, { data, error: state.error }))))
