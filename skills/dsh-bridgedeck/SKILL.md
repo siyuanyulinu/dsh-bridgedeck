@@ -131,3 +131,14 @@ curl -s -X POST $BASE/api/cancel/<task_id> -H "$AUTH"
 | `BRIDGEDECK_CWD_NOT_FOUND` / `BRIDGEDECK_CWD_INVALID` | 目录不存在 / 不是绝对路径 |
 | `BRIDGEDECK_NO_AGENT_SERVICE` | 该 profile 没挂 agent driver，派单不可用（插件本身仍能起来） |
 | `BRIDGEDECK_ALREADY_FINISHED` | 任务已终态，不能再取消 |
+
+## 7. 部署与卸载（Windows）
+
+```powershell
+# 先完全退出 DSH（含托盘进程）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-local.ps1 -DryRun   # 只看计划
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-local.ps1            # 真装（自动备份 profile）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\rollback-local.ps1           # 回滚（-PurgeData 连数据一起删）
+```
+
+脚本会拒绝在 DSH 运行时写入；数据目录默认落在**当前工作区上一级**的 `dsh-bridgedeck/`，不可写则回退 `~/.dsh-bridgedeck/`。

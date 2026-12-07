@@ -1,9 +1,9 @@
 # API-FINDINGS — bd-r08 §1.1 五项验证结果
 
-> 核对对象：本机正在运行的 **DSH 0.2.2-rc.5**（Desktop 包，安装目录 `D:\新建文件夹 (2)\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh`）。
+> 核对对象：本机正在运行的 **DSH 0.2.2-rc.5**（Desktop 打包版；安装目录形如 `<DSH_INSTALL_DIR>`，即 `resources\app.asar\dsh` 内的 CLI 包）。
 > 运行时：Electron 44.7.0 / Node 24.21.0（打包内）/ Node 24.20.0（系统 PATH）/ SQLite 3.53.4。
 > 核对方式：**只读**读安装包内构建产物（`lib/*.js`）与本机已装插件源码；所有结论都给出 `文件:行` 证据。未修改任何文件、未安装任何东西。
-> 证据抓取脚本：`probe.mjs` / `probe2.mjs` / `probe3.mjs` / `probe4.mjs`（通过 `ELECTRON_RUN_AS_NODE=1` 让 Electron 以 Node 模式读 app.asar）。
+> 证据抓取脚本：`tools/probes/probe*.mjs`（通过 `ELECTRON_RUN_AS_NODE=1` 让 Electron 以 Node 模式读 app.asar）。换 DSH 版本后重跑这组探针并更新本文。
 
 ## 结论速览
 

@@ -3,9 +3,10 @@
 原生 DeepSeek Harness（DSH / Cordis）插件：**把外部 AI 的派单直连到 DSH 的隔离会话**，
 提供 MCP（Streamable HTTP）与 HTTP/SSE 两条通道，**零文件桥、零看门狗**。
 
-> 状态：**P1 / P2 已交付**。P1 = 直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论；
+> 状态：**P1 / P2 / P3 已交付**。P1 = 直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论；
 > P2 = engine（Diff / 门禁 / 指标演化 / 血缘雷达，带 Python 等价对照）+ 5 个只读工具 + 控制台数据接口 +
-> **`main` 全屏控制台（7 个中文视图）与设置页**。P3（安装/回滚脚本 + 开源收口 + 路径脱敏）未开始。
+> `main` 全屏控制台（7 个中文视图）与设置页；P3 = 安装/回滚脚本 + 开源自查与脱敏 + 最终验收。
+> 真机首测按约定由用户手动退出 DSH 后执行，见 [docs/P3-ACCEPTANCE.md](docs/P3-ACCEPTANCE.md)。
 >
 > 静态预览：[docs/preview/panel-preview.png](docs/preview/panel-preview.png)（组件真实渲染 + 合成数据，非装机截图）。
 
@@ -29,14 +30,53 @@
 
 ## 安装
 
-**不要热改正在运行的 DSH。** 正确姿势：
+**不要热改正在运行的 DSH。** 两条路，任选一条：
+
+### A. 脚本安装（推荐，可回滚）
+
+```powershell
+# 先完全退出 DSH（含托盘进程）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-local.ps1
+# 自定义数据目录：
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-local.ps1 -DataDir D:\work\bd-data
+# 只看它要做什么：
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-local.ps1 -DryRun
+```
+
+脚本做五件事：检测 DSH 是否已退出 → 备份 profile 的 `package.json` / `cordis.patch.yml` / `pnpm-lock.yaml` 到
+`.rollback-dsh-bridgedeck-<时间戳>\` → 注册 bundle 与依赖（`link:<仓库路径>`）→ 把 `dataDir`/`sandboxDir` 写进 profile 补丁 →
+在 profile 里跑 `pnpm install`。装完会在数据目录留一份 `install-report.json`。
+
+`dataDir` 未指定时按规则推断：**当前工作区的上一级目录**下的 `dsh-bridgedeck/`；上一级不可写则回退 `~/.dsh-bridgedeck/`。
+
+### B. 手动安装
 
 1. 完全退出 DSH；
 2. 重新打开 DSH → **插件（Plugins）→ 添加插件 → 从本地目录选择**本仓库目录；
 3. 在插件列表里启用 `BridgeDeck 直连派单`；
-4. 打开应用后访问 `http://127.0.0.1:51688/health` 自检。
+4. 访问 `http://127.0.0.1:51688/health` 自检。
 
 token 在首次启动时自动生成，位置在 `/health` 返回的 `dataDir` 下的 `token` 文件。
+
+### 回滚
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\rollback-local.ps1            # 还原备份，保留数据
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\rollback-local.ps1 -PurgeData # 连数据目录一起删
+```
+
+**清不掉的残留（如实说明）**：DSH 0.2.2-rc.5 **没有会话删除 API**，派单产生的会话会留在侧边栏 `BridgeDeck` 工作区分组里，
+需要时自行归档；`profile` 目录下的 `.rollback-dsh-bridgedeck-*` 备份也不会自动删，确认无误后手动清。
+
+## 发布前自查
+
+```bash
+npm run check     # scripts/check-release.mjs
+```
+
+扫全仓：本机绝对路径 / home 路径 / 个人标记 / 各类密钥指纹 / 临时垃圾文件，并校验
+`package.json` 清单、`LICENSE`、README 与 SKILL 的十工具清单是否一致。退出码 0 才允许发布。
+
 
 ## 配置
 
@@ -139,9 +179,11 @@ MCP 相关测试会从本机 DSH 安装目录/profile 解析 `@modelcontextproto
 
 ## 路线图
 
-- **P2（进行中）**：✅ engine（Diff / 门禁 / 指标演化 / 血缘雷达，带 Python 等价对照）· ✅ 5 个只读工具 ·
-  ✅ 控制台数据接口与设置接口 · ⬜ `main` 全屏控制台（7 视图）· ⬜ `sidebar.panellist` 入口 · ⬜ 设置页可视化
-- **P3（未开始）**：`install-local` / `rollback-local` 脚本、安装验收说明、测试报告、开源收口（含文档里的本机路径脱敏）。
+- **P1** ✅ 直连派单闭环（MCP + HTTP/SSE）+ SQLite + 自动化测试 + SKILL.md + API 核查结论
+- **P2** ✅ engine（Diff / 门禁 / 指标演化 / 血缘雷达，带 Python 等价对照）+ 5 个只读工具 + 控制台数据接口
+  + `main` 全屏控制台（7 个中文视图）+ `sidebar.panellist` 入口 + 设置页
+- **P3** ✅ `install-local` / `rollback-local` 脚本 + `check-release` 自检 + 全仓脱敏 + [最终验收](docs/P3-ACCEPTANCE.md)
+- **待做（社区可认领）**：macOS/Linux 的安装脚本、会话归档辅助（DSH 目前无删除会话 API）、多语言文案。
 
 ## 许可
 
