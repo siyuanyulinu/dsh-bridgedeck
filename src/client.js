@@ -86,7 +86,7 @@ window.__ModuleLoader__.load({
       },
       main: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, background: C.surface },
       sub: { fontSize: 12, color: C.faint },
-      body: { padding: '22px 28px 36px', overflowY: 'auto', minHeight: 0, flex: 1 },
+      body: { padding: '22px 28px 36px', overflowY: 'auto', overflowX: 'hidden', minHeight: 0, flex: 1, boxSizing: 'border-box' },
       row: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' },
       // 横贯统计条（无卡片套盒，纯 hairline 分隔）
       strip: {
@@ -175,7 +175,7 @@ window.__ModuleLoader__.load({
         border: `1px solid ${C.border}`,
         borderRadius: 7, padding: '6px 10px',
         fontSize: 12.5, background: C.surface, color: C.text,
-        minWidth: 180,
+        minWidth: 180, maxWidth: '100%', boxSizing: 'border-box',
       },
       pill: (tone) => {
         const map = {
@@ -231,20 +231,28 @@ window.__ModuleLoader__.load({
       return payload
     }
 
-    /** 极简数据钩子：一次拉取 + 手动刷新；组件卸载后不再 setState。 */
+    /** 极简数据钩子：切换视图时清空旧数据防串台，手动刷新保留当前视图；组件卸载后不再 setState。 */
     function useApi(loader, deps) {
-      const [state, setState] = React.useState({ loading: true, data: null, error: null })
+      const depsKey = JSON.stringify(deps ?? [])
+      const [state, setState] = React.useState({ loading: true, data: null, error: null, key: depsKey })
       const [tick, setTick] = React.useState(0)
       React.useEffect(() => {
         let alive = true
-        setState((prev) => ({ ...prev, loading: true, error: null }))
+        setState((prev) => ({
+          loading: true,
+          data: prev.key === depsKey ? prev.data : null,
+          error: null,
+          key: depsKey,
+        }))
         Promise.resolve()
           .then(() => loader())
-          .then((data) => { if (alive) setState({ loading: false, data, error: null }) })
-          .catch((error) => { if (alive) setState({ loading: false, data: null, error }) })
+          .then((data) => { if (alive) setState({ loading: false, data, error: null, key: depsKey }) })
+          .catch((error) => { if (alive) setState({ loading: false, data: null, error, key: depsKey }) })
         return () => { alive = false }
-      }, [...(deps ?? []), tick])
-      return { ...state, refresh: () => setTick((value) => value + 1) }
+      }, [depsKey, tick])
+      const visibleData = state.key === depsKey ? state.data : null
+      const visibleError = state.key === depsKey ? state.error : null
+      return { loading: state.loading, data: visibleData, error: visibleError, refresh: () => setTick((value) => value + 1) }
     }
 
     // ------------------------------------------------------------ 基础组件
@@ -492,18 +500,25 @@ window.__ModuleLoader__.load({
     }
 
     // 3) 两轮 Diff
+    function clipText(text, max) {
+      const str = String(text ?? '')
+      return str.length > max ? `${str.slice(0, max - 1)}…` : str
+    }
+
     function DiffView({ data, error }) {
       if (error) return h(ErrorBox, { error })
       if (!data) return h(Empty, null, '读取中…')
+      const picker = h(Section, { title: '选择两轮', hint: '左为较旧，右为较新' },
+        h(TaskPicker, { tasks: data.tasks ?? [], onPick: data.onPick, left: data.left, right: data.right }))
       if (!data.result) {
         return h(Fragment, null,
-          h(Section, { title: '选择两轮', hint: '左为较旧，右为较新' },
-            h(TaskPicker, { tasks: data.tasks ?? [], onPick: data.onPick, left: data.left, right: data.right })),
+          picker,
           h(Empty, null, '选好两轮后显示结构化差异与 Markdown 差异'))
       }
       const result = data.result
       const kindTone = (kind) => (kind === 'added' ? 'ok' : kind === 'removed' ? 'error' : 'accent')
       return h(Fragment, null,
+        picker,
         h(MetricStrip, {
           items: [
             { title: '结构差异', value: result.totalChanges },
@@ -537,15 +552,33 @@ window.__ModuleLoader__.load({
     function TaskPicker({ tasks, onPick, left, right }) {
       const [a, setA] = React.useState(left ?? '')
       const [b, setB] = React.useState(right ?? '')
-      const options = (tasks ?? []).map((task) => h('option', { key: task.taskId, value: task.taskId },
-        `${task.taskId} · ${task.title ?? ''}${task.project ? ` (${task.project})` : ''}`))
-      return h('div', { style: S.row },
-        h('select', { 'aria-label': '选择较旧的任务', style: S.input, value: a, onChange: (event) => setA(event.target.value) },
+      React.useEffect(() => {
+        if (left !== undefined) setA(left ?? '')
+        if (right !== undefined) setB(right ?? '')
+      }, [left, right])
+      const options = (tasks ?? []).map((task) => {
+        const shortId = clipText(task.taskId, 26)
+        const shortTitle = clipText(task.title ?? '', 36)
+        const proj = task.project ? ` (${clipText(task.project, 16)})` : ''
+        return h('option', { key: task.taskId, value: task.taskId },
+          `${shortId} · ${shortTitle}${proj}`)
+      })
+      const selectStyle = {
+        ...S.input,
+        flex: '1 1 240px',
+        minWidth: 0,
+        maxWidth: '100%',
+        width: '100%',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+      }
+      return h('div', { style: { ...S.row, width: '100%', maxWidth: '100%', minWidth: 0 } },
+        h('select', { 'aria-label': '选择较旧的任务', style: selectStyle, value: a, onChange: (event) => setA(event.target.value) },
           h('option', { value: '' }, '选择较旧的任务…'), options),
-        h('span', { style: S.muted, 'aria-hidden': 'true' }, '→'),
-        h('select', { 'aria-label': '选择较新的任务', style: S.input, value: b, onChange: (event) => setB(event.target.value) },
+        h('span', { style: { ...S.muted, flexShrink: 0 }, 'aria-hidden': 'true' }, '→'),
+        h('select', { 'aria-label': '选择较新的任务', style: selectStyle, value: b, onChange: (event) => setB(event.target.value) },
           h('option', { value: '' }, '选择较新的任务…'), options),
-        h('button', { type: 'button', style: S.btnPrimary, onClick: () => a && b && onPick?.(a, b) }, '开始对比'))
+        h('button', { type: 'button', style: { ...S.btnPrimary, flexShrink: 0 }, onClick: () => a && b && onPick?.(a, b) }, '开始对比'))
     }
 
     // 4) 指标演化
@@ -760,8 +793,8 @@ window.__ModuleLoader__.load({
 
     // 7) 全文检索
     function SearchView({ data, error }) {
-      if (error) return h(ErrorBox, { error })
       const [q, setQ] = React.useState(data?.q ?? '')
+      if (error) return h(ErrorBox, { error })
       return h(Fragment, null,
         h('div', { style: { ...S.row, marginBottom: 18, gap: 8 } },
           h('input', {
