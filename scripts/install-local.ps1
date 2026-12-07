@@ -241,6 +241,18 @@ if (-not $SkipPnpm) {
     } else {
         Push-Location $profileDir
         try {
+            # Workaround for pnpm 12 on Windows: existing directory junctions in
+            # node_modules (from other link: plugins) can trigger os error 5 when
+            # pnpm refreshes node_modules. Unlinking only the junction reparse
+            # point leaves target folders untouched and lets pnpm recreate them.
+            $nmDir = Join-Path $profileDir 'node_modules'
+            if (Test-Path -LiteralPath $nmDir) {
+                Get-ChildItem -LiteralPath $nmDir -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                    if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                        try { [IO.Directory]::Delete($_.FullName, $false) } catch {}
+                    }
+                }
+            }
             & pnpm install --ignore-scripts
             $code = $LASTEXITCODE
         } finally {
