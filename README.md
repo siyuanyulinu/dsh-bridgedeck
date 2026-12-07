@@ -75,9 +75,10 @@ MCP 接入、HTTP 降级调用、事件词表、错误码都在 [SKILL.md](skill
 ## 开发与测试
 
 ```bash
-node --test tests/        # 或 npm test
-node tests/smoke.mjs      # 起真服务 + 真 MCP 客户端握手 + curl 实录
-npm pkg ...               # 无需构建步骤：源码即产物
+npm test                  # = node --test "tests/*.test.mjs"（每个文件独立子进程）
+npm run test:sandboxed    # 在受限沙箱/无管道环境里跑（单进程，免 spawn）
+npm run demo              # 起 51688 演示服务（mock 执行器，不接 DSH）
+node tests/smoke.mjs http://127.0.0.1:51688 <token>   # 真 MCP 客户端冒烟
 ```
 
 测试不需要安装进 DSH：执行器是接口化的，测试用 `createMockExecutor()`。

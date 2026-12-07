@@ -8,12 +8,14 @@
 ## 0. 自动化测试
 
 ```text
-$ node --test --test-isolation=none --test-force-exit "tests/*.test.mjs"
+$ npm run test:sandboxed     # = node --test --test-isolation=none --test-force-exit "tests/*.test.mjs"
 ℹ tests 49
 ℹ pass 49
 ℹ fail 0
 ℹ duration_ms 1050.35
 ```
+
+普通终端里直接 `npm test`（每个测试文件独立子进程）也可以，结果相同。
 
 覆盖：配置与目录规则（11）、存储 sqlite+json+中文检索（5）、形状适配与 mock 执行器（10）、
 队列/并发/超时/取消/游标（10）、HTTP+SSE+鉴权+MCP 真客户端（8）、隔离/共存/卸载（5）。
