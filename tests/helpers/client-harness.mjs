@@ -117,12 +117,14 @@ export function toHtml(tree) {
   if (typeof tree === 'string') return escapeHtml(tree)
   if (Array.isArray(tree)) return tree.map(toHtml).join('')
   const { tag, props, children } = tree
+  const SVG_KEBAB = new Set(['strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'strokeDasharray', 'fillOpacity', 'strokeOpacity'])
   const attr = (key, value) => {
     if (key === 'children' || key === 'key' || value === undefined || value === null || value === false) return ''
     if (key === 'style' && typeof value === 'object') return ` style="${styleText(value)}"`
     if (typeof value === 'function') return ''
-    if (value === true) return ` ${key}`
-    return ` ${key}="${escapeHtml(String(value))}"`
+    const name = SVG_KEBAB.has(key) ? key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`) : key
+    if (value === true) return ` ${name}`
+    return ` ${name}="${escapeHtml(String(value))}"`
   }
   const attrs = Object.entries(props).map(([key, value]) => attr(key, value)).join('')
   if (tag === 'input' || tag === 'br' || tag === 'img') return `<${tag}${attrs}>`
@@ -130,10 +132,16 @@ export function toHtml(tree) {
   return `<${tag}${attrs}>${toHtml(children)}</${tag}>`
 }
 
+const UNITLESS = new Set(['fontWeight', 'lineHeight', 'opacity', 'zIndex', 'flex', 'flexGrow', 'flexShrink', 'order', 'zoom'])
+
 function styleText(style) {
   return Object.entries(style)
     .filter(([, value]) => value !== undefined && value !== null && value !== false)
-    .map(([key, value]) => `${key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}:${value}`)
+    .map(([key, value]) => {
+      const cssKey = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
+      const cssVal = (typeof value === 'number' && value !== 0 && !UNITLESS.has(key)) ? `${value}px` : value
+      return `${cssKey}:${cssVal}`
+    })
     .join(';')
 }
 

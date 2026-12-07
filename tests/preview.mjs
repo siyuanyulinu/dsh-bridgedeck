@@ -171,26 +171,27 @@ const html = `<!doctype html>
 <title>BridgeDeck 控制台 · 静态预览</title>
 <style>
   :root { --dsh-content-font-size: 13px; }
-  body { margin: 0; background: #eef1f4; font: 13px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #1f2328; }
-  .page { max-width: 1180px; margin: 0 auto; padding: 22px 22px 40px; }
-  .hero { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; }
-  .hero h1 { font-size: 18px; margin: 0 0 4px; }
-  .hero p { margin: 0; color: #636c76; font-size: 12.5px; }
-  .tag { font-size: 12px; color: #636c76; border: 1px solid #d8dee4; background: #fff; border-radius: 999px; padding: 3px 10px; }
-  .app { display: flex; background: #fff; border: 1px solid #d8dee4; border-radius: 10px; overflow: hidden; box-shadow: 0 6px 18px rgba(31,35,40,.06); }
-  .nav { width: 176px; flex: 0 0 176px; border-right: 1px solid #d8dee4; padding: 10px 8px; background: #fff; }
-  .nav-title { font-size: 11px; letter-spacing: .08em; color: #636c76; padding: 6px 8px; text-transform: uppercase; }
-  .nav-item { padding: 7px 10px; border-radius: 6px; color: #636c76; font-size: 13px; }
-  .nav-item.active { background: #f6f8fa; color: #1f2328; font-weight: 600; }
-  .nav-foot { margin-top: 8px; padding: 7px 10px; font-size: 12px; color: #8c959f; }
-  .content { flex: 1; min-width: 0; padding: 14px 18px 20px; }
-  .shot { border-bottom: 1px dashed #e3e8ee; padding: 6px 0 16px; }
-  .shot:last-child { border-bottom: 0; }
-  .shot-head { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 10px; }
-  .shot-head h2 { font-size: 13.5px; margin: 0; }
-  .shot-head span { font-size: 12px; color: #8c959f; }
-  .shot-body { border: 1px solid #eef1f4; border-radius: 8px; padding: 12px 14px; background: #fff; }
-  .foot { margin-top: 16px; color: #8c959f; font-size: 12px; }
+  body { margin: 0; background: #f2f4f7; font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #181c20; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1160px; margin: 0 auto; padding: 24px 22px 44px; }
+  .hero { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
+  .hero h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 4px; }
+  .hero p { margin: 0; color: #59636e; font-size: 12.5px; }
+  .tag { font-size: 11.5px; color: #59636e; border: 1px solid #e2e6eb; background: #fff; border-radius: 999px; padding: 3px 11px; }
+  .app { display: flex; background: #fff; border: 1px solid #e5e8ec; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(24, 28, 32, .05); }
+  .nav { width: 184px; flex: 0 0 184px; border-right: 1px solid #eaecef; padding: 16px 10px; background: #f6f8fa; }
+  .nav-title { font-size: 13px; font-weight: 600; color: #181c20; padding: 2px 10px 12px; }
+  .nav-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 7px; color: #59636e; font-size: 13px; margin-bottom: 2px; }
+  .nav-item.active { background: #ffffff; color: #181c20; font-weight: 600; box-shadow: 0 1px 2px rgba(24, 28, 32, .06); }
+  .nav-item.active::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: #2563eb; display: inline-block; }
+  .nav-foot { margin-top: 12px; padding: 7px 10px; font-size: 12px; color: #818b98; }
+  .content { flex: 1; min-width: 0; padding: 20px 26px 28px; background: #ffffff; }
+  .shot { border-bottom: 1px solid #f0f2f5; padding: 10px 0 24px; margin-bottom: 10px; }
+  .shot:last-child { border-bottom: 0; margin-bottom: 0; }
+  .shot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+  .shot-head h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+  .shot-head span { font-size: 12px; color: #818b98; }
+  .shot-body { background: #fff; }
+  .foot { margin-top: 16px; color: #818b98; font-size: 12px; }
 </style></head>
 <body><div class="page">
   <div class="hero">
