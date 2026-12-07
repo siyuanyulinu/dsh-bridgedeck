@@ -18,7 +18,7 @@ const CONTENT_RULES = [
   // 盘符 + 反斜杠，且前面不是字母数字（排除 http://、dsh-app://、link:D:/ 之类）
   { id: 'win-abs-path', re: /(?<![A-Za-z0-9])[A-Za-z]:\\[^\s'"`<>|]*/, message: '本机绝对路径' },
   { id: 'posix-home', re: /\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+/, message: '本机 home 路径' },
-  { id: 'personal-marker', re: /70727|新建文件夹/, message: '个人标记（用户名 / 本机目录名）' },
+  { id: 'win-users-path', re: /[A-Za-z]:\\Users\\[^\\\s'"`<>|]+/, message: '本机 Windows Users 路径' },
   { id: 'openai-key', re: /sk-[A-Za-z0-9_-]{20,}/, message: '疑似 API key' },
   { id: 'github-token', re: /ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/, message: '疑似 GitHub token' },
   { id: 'aws-key', re: /AKIA[0-9A-Z]{16}/, message: '疑似 AWS key' },

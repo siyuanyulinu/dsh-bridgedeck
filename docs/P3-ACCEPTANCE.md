@@ -86,7 +86,7 @@ exit=0
 
 | 位置 | 问题 | 处理 |
 |---|---|---|
-| `docs/API-FINDINGS.md:3` | 本机安装路径 `D:\新建文件夹 (2)\...` | 换成 `<DSH_INSTALL_DIR>` 占位并说明其形制 |
+| `docs/API-FINDINGS.md:3` | 本机安装路径硬编码 | 换成 `<DSH_INSTALL_DIR>` 占位并说明其形制 |
 | `docs/P1-ACCEPTANCE.md` | 一处示例请求里出现真实工作区路径 | 换成 `<workspace>` |
 | `tools/probes/probe4.mjs` | 硬编码个人 profile 路径 | 改为读 `DSH_PROFILE_DIR`，未设置时明确提示 |
 

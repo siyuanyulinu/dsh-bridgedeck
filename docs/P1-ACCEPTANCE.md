@@ -141,7 +141,7 @@ data: {"kind":"status","status":"running", …}
 {
   "error": {
     "code": "BRIDGEDECK_CWD_DENIED",
-    "message": "target_cwd 不在受管沙箱或白名单内：D:/dshworkpalce。如需在外部工程目录执行，请把该目录加进配置项 targetCwdAllowlist。"
+    "message": "target_cwd 不在受管沙箱或白名单内：D:/example-outside。如需在外部工程目录执行，请把该目录加进配置项 targetCwdAllowlist。"
   }
 }
 ```
