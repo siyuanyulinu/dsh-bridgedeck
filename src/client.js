@@ -8,7 +8,7 @@
 //
 // 设计约束：
 //   * 只读观测 + 规则管理 + 设置；**不提供派单/取消**（避免同源页面成为无鉴权的 agent 入口）。
-//   * 只用宿主主题令牌（--dsw-alias-*），不 import 任何宿主 UI 包，不写 DOM、不 append body。
+//   * 只用宿主主题令牌（--dsw-alias-*）与透明色阶，不 import 任何宿主 UI 包，不写 DOM、不 append body。
 //   * 视图是纯函数（只吃 data），因此能跑组件测试与静态渲染预览。
 window.__ModuleLoader__.load({
   id: 'dsh-bridgedeck',
@@ -19,53 +19,193 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'bridgedeck'
     const API_BASE = 'bridgedeck/api'
 
-    // ---------------------------------------------------------------- 样式
-    // 全部用宿主令牌 + 兜底值：令牌改名只会掉色，不会崩。
+    // ---------------------------------------------------------------- 清爽视觉令牌
+    // 全部走宿主语义令牌 + 清爽兜底色；轻着色底用低透明 rgba，亮/暗主题均自然融合。
     const C = {
       surface: 'var(--dsw-alias-bg-base, #ffffff)',
-      subtle: 'var(--dsw-alias-bg-subtle, #f6f8fa)',
-      text: 'var(--dsw-alias-text-primary, #1f2328)',
-      dim: 'var(--dsw-alias-text-secondary, #636c76)',
-      border: 'var(--dsw-alias-border-subtle, #d8dee4)',
-      accent: 'var(--dsw-alias-accent, #2f6feb)',
-      danger: 'var(--dsw-alias-danger, #cf222e)',
-      success: 'var(--dsw-alias-success, #1a7f37)',
-      warn: 'var(--dsw-alias-warning, #9a6700)',
+      subtle: 'var(--dsw-alias-bg-subtle, #f7f9fb)',
+      canvas: 'var(--dsw-alias-bg-subtle, #fafbfc)',
+      text: 'var(--dsw-alias-text-primary, #181c20)',
+      dim: 'var(--dsw-alias-text-secondary, #64707d)',
+      border: 'var(--dsw-alias-border-subtle, #e6ebf0)',
+      borderSoft: 'var(--dsw-alias-border-subtle, #edf1f5)',
+      accent: 'var(--dsw-alias-accent, #2563eb)',
+      accentSoft: 'rgba(37, 99, 235, 0.08)',
+      danger: 'var(--dsw-alias-danger, #dc2626)',
+      dangerSoft: 'rgba(220, 38, 38, 0.08)',
+      success: 'var(--dsw-alias-success, #16a34a)',
+      successSoft: 'rgba(22, 163, 74, 0.09)',
+      warn: 'var(--dsw-alias-warning, #d97706)',
+      warnSoft: 'rgba(217, 119, 6, 0.10)',
+      dimSoft: 'rgba(100, 112, 125, 0.10)',
     }
+
+    const MONO = 'var(--dsh-font-family-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)'
+
     const S = {
-      root: { display: 'flex', height: '100%', minHeight: 0, color: C.text, background: C.surface, fontSize: 'var(--dsh-content-font-size, 13px)' },
-      nav: { width: 176, flex: '0 0 176px', borderRight: `1px solid ${C.border}`, padding: '10px 8px', display: 'flex', flexDirection: 'column', gap: 2, boxSizing: 'border-box', overflowY: 'auto' },
-      navTitle: { fontSize: 11, letterSpacing: '.08em', color: C.dim, padding: '6px 8px', textTransform: 'uppercase' },
+      root: {
+        display: 'flex', height: '100%', minHeight: 0,
+        color: C.text, background: C.surface,
+        fontSize: 'var(--dsh-content-font-size, 13px)',
+        lineHeight: 1.55,
+      },
+      nav: {
+        width: 192, flex: '0 0 192px',
+        background: C.subtle,
+        borderRight: `1px solid ${C.border}`,
+        padding: '16px 10px 12px',
+        display: 'flex', flexDirection: 'column', gap: 3,
+        boxSizing: 'border-box', overflowY: 'auto',
+      },
+      navTitle: {
+        fontSize: 11, fontWeight: 600, letterSpacing: '.09em',
+        color: C.dim, padding: '4px 10px 10px', textTransform: 'uppercase',
+      },
       navItem: (active) => ({
-        display: 'block', width: '100%', textAlign: 'left', border: 0, cursor: 'pointer',
-        padding: '7px 10px', borderRadius: 6, fontSize: 13,
-        background: active ? C.subtle : 'transparent',
+        display: 'flex', alignItems: 'center', gap: 8,
+        width: '100%', textAlign: 'left', border: 0, cursor: 'pointer',
+        padding: '8px 11px', borderRadius: 8, fontSize: 13,
+        background: active ? C.surface : 'transparent',
         color: active ? C.text : C.dim,
         fontWeight: active ? 600 : 400,
+        boxShadow: active ? '0 1px 2px rgba(15, 23, 42, 0.06)' : 'none',
       }),
-      main: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 },
-      header: { padding: '14px 18px 10px', borderBottom: `1px solid ${C.border}`, display: 'flex', alignItems: 'baseline', gap: 10 },
-      h1: { fontSize: 15, margin: 0, fontWeight: 600 },
+      navDot: (active) => ({
+        width: 5, height: 5, borderRadius: 99, flexShrink: 0,
+        background: active ? C.accent : 'transparent',
+      }),
+      main: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, background: C.surface },
+      header: {
+        padding: '16px 24px 14px',
+        borderBottom: `1px solid ${C.borderSoft}`,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+      },
+      headerLeft: { display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 },
+      h1: { fontSize: 16, margin: 0, fontWeight: 600, letterSpacing: '-0.01em' },
       sub: { fontSize: 12, color: C.dim },
-      body: { padding: '14px 18px 22px', overflowY: 'auto', minHeight: 0 },
-      row: { display: 'flex', gap: 10, flexWrap: 'wrap' },
-      card: { border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px', background: C.surface, minWidth: 0 },
-      cardTitle: { fontSize: 12, color: C.dim, marginBottom: 6 },
-      metric: { fontSize: 22, fontWeight: 600, lineHeight: 1.2 },
+      body: { padding: '20px 24px 28px', overflowY: 'auto', minHeight: 0 },
+      row: { display: 'flex', gap: 12, flexWrap: 'wrap' },
+      card: {
+        border: `1px solid ${C.border}`,
+        borderRadius: 12,
+        padding: '14px 16px',
+        background: C.surface,
+        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
+        minWidth: 0,
+      },
+      cardTitle: { fontSize: 12, color: C.dim, marginBottom: 6, fontWeight: 500 },
+      metric: {
+        fontSize: 24, fontWeight: 600, lineHeight: 1.2,
+        letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums',
+      },
+      tableWrap: {
+        border: `1px solid ${C.border}`,
+        borderRadius: 10,
+        overflowX: 'auto',
+        background: C.surface,
+      },
       table: { width: '100%', borderCollapse: 'collapse', fontSize: 12.5 },
-      th: { textAlign: 'left', color: C.dim, fontWeight: 500, borderBottom: `1px solid ${C.border}`, padding: '6px 8px' },
-      td: { borderBottom: `1px solid ${C.border}`, padding: '6px 8px', verticalAlign: 'top' },
-      code: { fontFamily: 'var(--dsh-font-family-mono, ui-monospace, SFMono-Regular, Consolas, monospace)', fontSize: 12, background: C.subtle, padding: '1px 5px', borderRadius: 4 },
-      pre: { background: C.subtle, border: `1px solid ${C.border}`, borderRadius: 6, padding: '10px 12px', overflowX: 'auto', fontSize: 12, lineHeight: 1.55, margin: 0 },
-      btn: { border: `1px solid ${C.border}`, background: C.surface, color: C.text, borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12 },
-      input: { border: `1px solid ${C.border}`, borderRadius: 6, padding: '5px 8px', fontSize: 12.5, background: C.surface, color: C.text, minWidth: 220 },
+      th: {
+        textAlign: 'left', color: C.dim, fontWeight: 500, fontSize: 11.5,
+        background: C.subtle,
+        borderBottom: `1px solid ${C.border}`,
+        padding: '8px 12px', whiteSpace: 'nowrap',
+      },
+      td: {
+        borderBottom: `1px solid ${C.borderSoft}`,
+        padding: '9px 12px', verticalAlign: 'middle',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      code: {
+        fontFamily: MONO, fontSize: 12,
+        background: C.subtle, color: C.text,
+        padding: '2px 6px', borderRadius: 5,
+      },
+      codeBox: {
+        border: `1px solid ${C.border}`,
+        borderRadius: 10,
+        overflow: 'hidden',
+        background: C.subtle,
+      },
+      codeHead: {
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+        padding: '7px 12px',
+        borderBottom: `1px solid ${C.borderSoft}`,
+        background: C.surface,
+        fontSize: 11.5, color: C.dim,
+      },
+      pre: {
+        fontFamily: MONO,
+        background: C.subtle,
+        padding: '11px 14px',
+        overflowX: 'auto',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        fontSize: 12, lineHeight: 1.6, margin: 0,
+      },
+      prePlain: {
+        fontFamily: MONO,
+        background: C.subtle,
+        border: `1px solid ${C.border}`,
+        borderRadius: 10,
+        padding: '11px 14px',
+        overflowX: 'auto',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        fontSize: 12, lineHeight: 1.6, margin: 0,
+      },
+      btn: {
+        border: `1px solid ${C.border}`,
+        background: C.surface, color: C.text,
+        borderRadius: 7, padding: '5px 12px',
+        cursor: 'pointer', fontSize: 12, fontWeight: 500,
+      },
+      btnPrimary: {
+        border: `1px solid ${C.accent}`,
+        background: C.accent, color: '#ffffff',
+        borderRadius: 7, padding: '5px 13px',
+        cursor: 'pointer', fontSize: 12, fontWeight: 500,
+      },
+      input: {
+        border: `1px solid ${C.border}`,
+        borderRadius: 8, padding: '6px 10px',
+        fontSize: 12.5, background: C.surface, color: C.text,
+        minWidth: 200, outline: 'none',
+      },
+      pill: (tone) => {
+        const map = {
+          ok: [C.success, C.successSoft],
+          error: [C.danger, C.dangerSoft],
+          warn: [C.warn, C.warnSoft],
+          accent: [C.accent, C.accentSoft],
+          dim: [C.dim, C.dimSoft],
+        }
+        const [fg, bg] = map[tone] ?? map.dim
+        return {
+          display: 'inline-flex', alignItems: 'center', gap: 4,
+          padding: '2px 8px', borderRadius: 999,
+          fontSize: 11.5, fontWeight: 500, lineHeight: 1.4,
+          color: fg, background: bg, whiteSpace: 'nowrap',
+        }
+      },
+      notice: {
+        border: `1px solid ${C.border}`,
+        borderLeft: `3px solid ${C.accent}`,
+        borderRadius: 10,
+        padding: '11px 14px',
+        background: C.subtle,
+        color: C.dim,
+        fontSize: 12.5, lineHeight: 1.65,
+      },
       muted: { color: C.dim },
-      err: { color: C.danger, fontSize: 12.5 },
+      err: {
+        color: C.danger, background: C.dangerSoft,
+        borderRadius: 8, padding: '10px 14px', fontSize: 12.5,
+      },
     }
 
     // ---------------------------------------------------------------- 数据
     function apiUrl(path) {
-      // 相对路径：解析到页面自己的 base，代理前缀与桌面转发都不会丢
       return `${API_BASE}/${String(path).replace(/^\/+/, '')}`
     }
 
@@ -109,38 +249,54 @@ window.__ModuleLoader__.load({
     function StatusDot({ status }) {
       const tone = status === 'succeeded' ? 'ok'
         : status === 'failed' || status === 'timeout' ? 'error'
-          : status === 'cancelled' ? 'warn' : 'dim'
-      return h('span', { style: { color: tint(tone) } }, `● ${status ?? '未知'}`)
+          : status === 'cancelled' ? 'warn'
+            : status === 'running' ? 'accent' : 'dim'
+      return h('span', { style: S.pill(tone) }, `● ${status ?? '未知'}`)
     }
 
-    function Card({ title, value, hint }) {
-      return h('div', { style: { ...S.card, flex: '1 1 150px' } },
+    function Pill({ tone = 'dim', children }) {
+      return h('span', { style: S.pill(tone) }, children)
+    }
+
+    function Card({ title, value, hint, tone }) {
+      const valStyle = tone ? { ...S.metric, color: tint(tone) } : S.metric
+      return h('div', { style: { ...S.card, flex: '1 1 160px' } },
         h('div', { style: S.cardTitle }, title),
-        h('div', { style: S.metric }, value ?? '—'),
-        hint ? h('div', { style: { ...S.muted, fontSize: 11.5, marginTop: 4 } }, hint) : null)
+        h('div', { style: valStyle }, value ?? '—'),
+        hint ? h('div', { style: { ...S.muted, fontSize: 11.5, marginTop: 5 } }, hint) : null)
     }
 
     function Empty({ children }) {
-      return h('div', { style: { ...S.muted, padding: '18px 4px' } }, children)
+      return h('div', {
+        style: {
+          ...S.muted, padding: '22px 14px', textAlign: 'center',
+          border: `1px dashed ${C.border}`, borderRadius: 10, background: C.subtle,
+          fontSize: 12.5,
+        },
+      }, children)
     }
 
     function ErrorBox({ error }) {
       if (!error) return null
-      return h('div', { style: { ...S.err, padding: '8px 0' } }, `读取失败：${error.message ?? error}`)
+      return h('div', { style: S.err }, `读取失败：${error.message ?? error}`)
     }
 
     function Table({ columns, rows, empty = '暂无数据' }) {
       if (!rows || !rows.length) return h(Empty, null, empty)
-      return h('table', { style: S.table },
-        h('thead', null, h('tr', null, columns.map((column) => h('th', { key: column.key, style: S.th }, column.title)))),
-        h('tbody', null, rows.map((row, index) => h('tr', { key: row.id ?? index },
-          columns.map((column) => h('td', { key: column.key, style: S.td }, column.render ? column.render(row) : row[column.key]))))))
+      return h('div', { style: S.tableWrap },
+        h('table', { style: S.table },
+          h('thead', null, h('tr', null, columns.map((column) => h('th', { key: column.key, style: S.th }, column.title)))),
+          h('tbody', null, rows.map((row, index) => h('tr', { key: row.id ?? index },
+            columns.map((column) => h('td', {
+              key: column.key,
+              style: index === rows.length - 1 ? { ...S.td, borderBottom: 0 } : S.td,
+            }, column.render ? column.render(row) : row[column.key])))))))
     }
 
     function Section({ title, hint, children }) {
-      return h('section', { style: { marginBottom: 18 } },
-        h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 } },
-          h('strong', { style: { fontSize: 13.5 } }, title),
+      return h('section', { style: { marginBottom: 22 } },
+        h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 } },
+          h('strong', { style: { fontSize: 13.5, fontWeight: 600 } }, title),
           hint ? h('span', { style: { ...S.muted, fontSize: 12 } }, hint) : null),
         children)
     }
@@ -158,12 +314,66 @@ window.__ModuleLoader__.load({
 
     function CopyButton({ text, hint }) {
       const [said, setSaid] = React.useState('')
-      return h('span', { style: { marginLeft: 8 } },
-        h('button', {
-          style: S.btn,
-          onClick: () => copyText(text, setSaid),
-        }, said || (hint ?? '复制')),
-        said ? h('span', { style: { ...S.muted, marginLeft: 6, fontSize: 11.5 } }, '') : null)
+      return h('button', {
+        style: { ...S.btn, padding: '3px 10px', fontSize: 11.5 },
+        onClick: () => copyText(text, setSaid),
+      }, said || (hint ?? '复制'))
+    }
+
+    function CodeBlock({ label, text, copyHint }) {
+      return h('div', { style: S.codeBox },
+        h('div', { style: S.codeHead },
+          h('span', null, label ?? '代码'),
+          h(CopyButton, { text, hint: copyHint ?? '复制' })),
+        h('pre', { style: S.pre }, text))
+    }
+
+    function DiffPre({ lines }) {
+      return h('div', { style: S.codeBox },
+        h('pre', { style: { ...S.pre, padding: '8px 0' } },
+          lines.map((line, idx) => {
+            const isAdd = line.startsWith('+') && !line.startsWith('+++')
+            const isDel = line.startsWith('-') && !line.startsWith('---')
+            const isHunk = line.startsWith('@@')
+            const style = {
+              display: 'block', padding: '1px 14px',
+              background: isAdd ? C.successSoft : isDel ? C.dangerSoft : isHunk ? C.accentSoft : 'transparent',
+              color: isAdd ? C.success : isDel ? C.danger : isHunk ? C.accent : C.text,
+            }
+            return h('span', { key: idx, style }, line)
+          })))
+    }
+
+    function Sparkline({ points, anomalyIds }) {
+      if (!points || points.length < 2) return null
+      const values = points.map((p) => Number(p.value)).filter((v) => Number.isFinite(v))
+      if (values.length < 2) return null
+      const min = Math.min(...values)
+      const max = Math.max(...values)
+      const span = max - min || 1
+      const W = 560
+      const H = 84
+      const padX = 16
+      const padY = 14
+      const coords = points.map((p, i) => {
+        const x = padX + (i / (points.length - 1)) * (W - padX * 2)
+        const y = padY + (1 - (Number(p.value) - min) / span) * (H - padY * 2)
+        return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, taskId: p.taskId, value: p.value }
+      })
+      const d = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ')
+      const bad = new Set(anomalyIds ?? [])
+      return h('div', { style: { ...S.card, padding: '12px 16px', marginBottom: 16 } },
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: C.dim, marginBottom: 6 } },
+          h('span', null, '趋势概览'),
+          h('span', { style: { fontFamily: MONO } }, `min ${min} · max ${max}`)),
+        h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 84, display: 'block' } },
+          h('path', { d, fill: 'none', stroke: C.accent, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+          ...coords.map((c, i) => h('circle', {
+            key: i, cx: c.x, cy: c.y, r: bad.has(c.taskId) ? 4.5 : 3,
+            fill: bad.has(c.taskId) ? C.danger : C.surface,
+            stroke: bad.has(c.taskId) ? C.danger : C.accent,
+            strokeWidth: 2,
+          }))))
     }
 
     // ------------------------------------------------------------ 七个视图
@@ -172,37 +382,38 @@ window.__ModuleLoader__.load({
       if (error) return h(ErrorBox, { error })
       if (!data) return h(Empty, null, '读取中…')
       const byStatus = data.tasks?.byStatus ?? {}
+      const failCount = (byStatus.failed ?? 0) + (byStatus.timeout ?? 0)
       return h(Fragment, null,
         h('div', { style: S.row },
           h(Card, { title: '任务总数', value: data.tasks?.total ?? 0, hint: `进行中 ${byStatus.running ?? 0} · 排队 ${byStatus.queued ?? 0}` }),
-          h(Card, { title: '成功', value: byStatus.succeeded ?? 0 }),
-          h(Card, { title: '失败/超时', value: (byStatus.failed ?? 0) + (byStatus.timeout ?? 0) }),
+          h(Card, { title: '成功', value: byStatus.succeeded ?? 0, tone: 'ok' }),
+          h(Card, { title: '失败/超时', value: failCount, tone: failCount > 0 ? 'error' : undefined }),
           h(Card, { title: '项目', value: (data.projects ?? []).length, hint: `规则 ${data.rules ?? 0} 条` })),
-        h('div', { style: { height: 16 } }),
+        h('div', { style: { height: 20 } }),
         h(Section, { title: '最近派单', hint: '按时间倒序，最多 10 条' },
           h(Table, {
             columns: [
               { key: 'taskId', title: '任务', render: (row) => h('code', { style: S.code }, row.taskId) },
               { key: 'title', title: '标题' },
-              { key: 'project', title: '项目', render: (row) => row.project || h('span', { style: S.muted }, '—') },
+              { key: 'project', title: '项目', render: (row) => (row.project ? h(Pill, { tone: 'dim' }, row.project) : h('span', { style: S.muted }, '—')) },
               { key: 'status', title: '状态', render: (row) => h(StatusDot, { status: row.status }) },
-              { key: 'at', title: '时间', render: (row) => shortTime(row.at) },
+              { key: 'at', title: '时间', render: (row) => h('span', { style: S.muted }, shortTime(row.at)) },
             ],
             rows: data.recent ?? [],
           })),
         h(Section, { title: '项目分布' },
           h(Table, {
             columns: [
-              { key: 'project', title: '项目', render: (row) => row.project || h('span', { style: S.muted }, '(未分组)') },
+              { key: 'project', title: '项目', render: (row) => (row.project ? h(Pill, { tone: 'accent' }, row.project) : h('span', { style: S.muted }, '(未分组)')) },
               { key: 'count', title: '任务数' },
-              { key: 'lastAt', title: '最近一次', render: (row) => shortTime(row.lastAt) },
+              { key: 'lastAt', title: '最近一次', render: (row) => h('span', { style: S.muted }, shortTime(row.lastAt)) },
             ],
             rows: data.projects ?? [],
             empty: '还没有派单记录',
           })))
     }
 
-    // 2) 接入指引（原来叫"派单台"，按拍板改成只读的接入状态 + 可复制模板）
+    // 2) 接入指引（只读观测 + 可复制模板）
     function AccessView({ data, error }) {
       if (error) return h(ErrorBox, { error })
       if (!data) return h(Empty, null, '读取中…')
@@ -224,26 +435,34 @@ window.__ModuleLoader__.load({
         `  -H "Authorization: Bearer ${token}" -H 'content-type: application/json' \\`,
         `  -d '{"prompt":"把 src/a.js 的 x 改成 y 并跑测试","project":"demo"}'`,
       ].join('\n')
-      const curlWait = `curl -s -X POST ${base}/api/wait/<task_id> -H "Authorization: Bearer ${token}" -H 'content-type: application/json' -d '{"timeout_ms":120000}'`
+      const curlWait = [
+        `curl -s -X POST ${base}/api/wait/<task_id> \\`,
+        `  -H "Authorization: Bearer ${token}" -H 'content-type: application/json' \\`,
+        `  -d '{"timeout_ms":120000}'`,
+      ].join('\n')
       return h(Fragment, null,
         h('div', { style: S.row },
           h(Card, { title: '服务地址', value: `${health.host ?? '127.0.0.1'}:${health.port ?? '—'}` }),
           h(Card, { title: '数据目录', value: shortPath(health.dataDir) }),
           h(Card, { title: '存储引擎', value: health.engines?.store ?? '—', hint: health.engines?.fts ? 'FTS5 已启用' : '无全文索引' }),
           h(Card, { title: '白名单目录', value: (health.targetCwdAllowlist ?? []).length })),
-        h('div', { style: { height: 16 } }),
+        h('div', { style: { height: 18 } }),
         h(Section, { title: '本页只做观测', hint: '派单与取消一律走带 Bearer token 的 51688，页面同源接口不开放写操作' },
-          h('div', { style: { ...S.muted, lineHeight: 1.7 } },
+          h('div', { style: S.notice },
             '控制台能看任务、跑门禁、改规则和设置；但不会替你派单 —— 同源页面没有鉴权，开放写操作等于给任何脚本一个驱动 agent 的入口。')),
         h(Section, { title: 'MCP 接入（推荐）', hint: 'token 在数据目录的 token 文件里' },
-          h('pre', { style: S.pre }, mcpConfig), h(CopyButton, { text: mcpConfig, hint: '复制 MCP 配置' })),
+          h(CodeBlock, { label: 'mcp_config.json（Streamable HTTP）', text: mcpConfig, copyHint: '复制 MCP 配置' })),
         h(Section, { title: 'HTTP 降级：派单', hint: '不需要 MCP 客户端' },
-          h('pre', { style: S.pre }, curlDispatch), h(CopyButton, { text: curlDispatch, hint: '复制 curl' })),
-        h(Section, { title: 'HTTP 降级：等回执' }, h('pre', { style: S.pre }, curlWait), h(CopyButton, { text: curlWait, hint: '复制 curl' })),
+          h(CodeBlock, { label: 'POST /api/dispatch', text: curlDispatch, copyHint: '复制 curl' })),
+        h(Section, { title: 'HTTP 降级：等回执' },
+          h(CodeBlock, { label: 'POST /api/wait/<task_id>', text: curlWait, copyHint: '复制 curl' })),
         h(Section, { title: '白名单' },
           (health.targetCwdAllowlist ?? []).length
-            ? h(Table, { columns: [{ key: 'path', title: '目录' }], rows: health.targetCwdAllowlist.map((path) => ({ path })) })
-            : h('div', { style: S.muted }, '尚未配置：派单只能在受管沙箱里跑。到「设置 → BridgeDeck」里加目录。')))
+            ? h(Table, {
+              columns: [{ key: 'path', title: '目录', render: (row) => h('code', { style: S.code }, row.path) }],
+              rows: health.targetCwdAllowlist.map((path) => ({ path })),
+            })
+            : h(Empty, null, '尚未配置：派单只能在受管沙箱里跑。到「设置 → BridgeDeck」里加目录。')))
     }
 
     // 3) 两轮 Diff
@@ -257,32 +476,33 @@ window.__ModuleLoader__.load({
           h(Empty, null, '选好两轮后显示结构化差异与 Markdown 差异'))
       }
       const result = data.result
+      const kindTone = (kind) => (kind === 'added' ? 'ok' : kind === 'removed' ? 'error' : 'accent')
       return h(Fragment, null,
         h('div', { style: S.row },
           h(Card, { title: '结构差异', value: result.totalChanges }),
-          h(Card, { title: '新增', value: result.addedCount }),
-          h(Card, { title: '删除', value: result.removedCount }),
+          h(Card, { title: '新增', value: result.addedCount, tone: result.addedCount > 0 ? 'ok' : undefined }),
+          h(Card, { title: '删除', value: result.removedCount, tone: result.removedCount > 0 ? 'error' : undefined }),
           h(Card, { title: '变更', value: result.changedCount, hint: `其中数值 ${result.numericChanges}` })),
-        h('div', { style: { height: 16 } }),
+        h('div', { style: { height: 20 } }),
         h(Section, { title: `结构与数值差异（${result.leftId} → ${result.rightId}）` },
           h(Table, {
             columns: [
               { key: 'path', title: '路径', render: (row) => h('code', { style: S.code }, row.path) },
-              { key: 'kind', title: '类型' },
+              { key: 'kind', title: '类型', render: (row) => h(Pill, { tone: kindTone(row.kind) }, row.kind) },
               { key: 'left', title: '左', render: (row) => valueText(row.left) },
               { key: 'right', title: '右', render: (row) => valueText(row.right) },
               {
                 key: 'delta', title: 'Δ', render: (row) => (row.numericDelta === null || row.numericDelta === undefined
                   ? h('span', { style: S.muted }, '—')
-                  : h('span', { style: { color: row.numericDelta > 0 ? C.success : C.danger } },
-                    `${row.numericDelta}${row.pctChange === null || row.pctChange === undefined ? '' : ` (${row.pctChange}%)`}`)),
+                  : h('span', { style: { color: row.numericDelta > 0 ? C.success : C.danger, fontWeight: 500 } },
+                    `${row.numericDelta > 0 ? '+' : ''}${row.numericDelta}${row.pctChange === null || row.pctChange === undefined ? '' : ` (${row.pctChange}%)`}`)),
               },
             ],
             rows: result.entries.slice(0, 200),
           })),
         h(Section, { title: 'Markdown 差异', hint: 'unified diff，上下文 2 行' },
           result.markdownDiffLines.length
-            ? h('pre', { style: S.pre }, result.markdownDiffLines.join('\n'))
+            ? h(DiffPre, { lines: result.markdownDiffLines })
             : h(Empty, null, 'Markdown 无差异')))
     }
 
@@ -297,7 +517,7 @@ window.__ModuleLoader__.load({
         h('span', { style: S.muted }, '→'),
         h('select', { style: S.input, value: b, onChange: (event) => setB(event.target.value) },
           h('option', { value: '' }, '选择较新的任务'), options),
-        h('button', { style: S.btn, onClick: () => a && b && onPick?.(a, b) }, '对比'))
+        h('button', { style: S.btnPrimary, onClick: () => a && b && onPick?.(a, b) }, '对比'))
     }
 
     // 4) 指标演化
@@ -307,6 +527,7 @@ window.__ModuleLoader__.load({
       const metrics = data.metrics ?? []
       if (!metrics.length) return h(Empty, null, '还没有可用的数值指标：需要至少 3 轮带结构化回执（resultJson）的派单')
       const current = data.current
+      const anomalyList = current?.anomalies?.anomalies ?? []
       return h(Fragment, null,
         h(Section, { title: '指标', hint: '来自回执 JSON 的数值字段，出现 ≥3 次才列出' },
           h(Selector, { items: metrics.map((item) => ({ value: item.path, label: `${item.path}（${item.points} 点）` })), value: data.metricPath, onChange: data.onPick })),
@@ -316,40 +537,52 @@ window.__ModuleLoader__.load({
               h(Card, { title: '最新值', value: current.stats?.last ?? '—', hint: `首值 ${current.stats?.first ?? '—'}` }),
               h(Card, { title: '变化', value: current.stats?.delta ?? '—', hint: current.stats?.pctChange === null || current.stats?.pctChange === undefined ? '' : `${current.stats.pctChange}%` }),
               h(Card, { title: '中位数 / MAD', value: `${current.stats?.median ?? '—'} / ${current.stats?.mad ?? '—'}` }),
-              h(Card, { title: '异常点', value: (current.anomalies?.anomalies ?? []).length, hint: '|稳健 z| ≥ 3.5' })),
+              h(Card, { title: '异常点', value: anomalyList.length, hint: '|稳健 z| ≥ 3.5', tone: anomalyList.length > 0 ? 'error' : undefined })),
             h('div', { style: { height: 16 } }),
+            h(Sparkline, { points: (current.series ?? []).slice(-30), anomalyIds: anomalyList.map((a) => a.taskId) }),
             h(Section, { title: '序列' },
               h(Table, {
                 columns: [
                   { key: 'taskId', title: '轮次', render: (row) => h('code', { style: S.code }, row.taskId) },
-                  { key: 'timestamp', title: '时间', render: (row) => shortTime(row.timestamp) },
-                  { key: 'value', title: '值' },
+                  { key: 'timestamp', title: '时间', render: (row) => h('span', { style: S.muted }, shortTime(row.timestamp)) },
+                  { key: 'value', title: '值', render: (row) => h('strong', { style: { fontWeight: 600 } }, String(row.value)) },
                 ],
                 rows: (current.series ?? []).slice(-30),
               })),
             h(Section, { title: '异常雷达' },
-              (current.anomalies?.anomalies ?? []).length
+              anomalyList.length
                 ? h(Table, {
                   columns: [
-                    { key: 'taskId', title: '轮次' },
+                    { key: 'taskId', title: '轮次', render: (row) => h('code', { style: S.code }, row.taskId) },
                     { key: 'value', title: '值' },
                     { key: 'z', title: 'z' },
                     { key: 'direction', title: '方向', render: (row) => (row.direction === 'up' ? '偏高' : '偏低') },
-                    { key: 'severity', title: '级别', render: (row) => h('span', { style: { color: tint(row.severity === 'error' ? 'error' : 'warn') } }, row.severity) },
+                    { key: 'severity', title: '级别', render: (row) => h(Pill, { tone: row.severity === 'error' ? 'error' : 'warn' }, row.severity) },
                   ],
-                  rows: current.anomalies.anomalies,
+                  rows: anomalyList,
                 })
                 : h(Empty, null, '本序列没有超过阈值的点')))
           : h(Empty, null, '选择上面的指标查看演化'))
     }
 
     function Selector({ items, value, onChange }) {
-      return h('div', { style: S.row },
-        ...items.map((item) => h('button', {
-          key: item.value,
-          style: { ...S.btn, borderColor: item.value === value ? C.accent : C.border, color: item.value === value ? C.accent : C.text },
-          onClick: () => onChange?.(item.value),
-        }, item.label)))
+      return h('div', { style: { ...S.row, gap: 8 } },
+        ...items.map((item) => {
+          const active = item.value === value
+          return h('button', {
+            key: item.value,
+            style: {
+              ...S.btn,
+              borderRadius: 999,
+              padding: '5px 13px',
+              borderColor: active ? C.accent : C.border,
+              background: active ? C.accentSoft : C.surface,
+              color: active ? C.accent : C.text,
+              fontWeight: active ? 600 : 400,
+            },
+            onClick: () => onChange?.(item.value),
+          }, item.label)
+        }))
     }
 
     // 5) 回归门禁
@@ -357,6 +590,7 @@ window.__ModuleLoader__.load({
       if (error) return h(ErrorBox, { error })
       if (!data) return h(Empty, null, '读取中…')
       const report = data.report
+      const overallTone = (v) => (v === 'pass' ? 'ok' : v === 'fail' ? 'error' : v === 'warn' ? 'warn' : 'dim')
       return h(Fragment, null,
         h(Section, { title: '项目', hint: '规则按项目隔离' },
           (data.projects ?? []).filter((item) => item.project).length
@@ -365,20 +599,20 @@ window.__ModuleLoader__.load({
         report
           ? h(Fragment, null,
             h('div', { style: S.row },
-              h(Card, { title: '最新结论', value: overallText(report.latestOverall) }),
+              h(Card, { title: '最新结论', value: overallText(report.latestOverall), tone: overallTone(report.latestOverall) }),
               h(Card, { title: '通过率', value: `${Math.round((report.passRate ?? 0) * 1000) / 10}%`, hint: `${report.missions.length} 轮` }),
               h(Card, { title: '规则', value: report.rules.length, hint: `启用 ${report.rules.filter((rule) => rule.enabled !== false).length}` })),
-            h('div', { style: { height: 16 } }),
+            h('div', { style: { height: 20 } }),
             h(Section, { title: '规则' },
               h(Table, {
                 columns: [
-                  { key: 'name', title: '名称' },
+                  { key: 'name', title: '名称', render: (row) => h('strong', { style: { fontWeight: 500 } }, row.name) },
                   { key: 'metricPath', title: '指标路径', render: (row) => h('code', { style: S.code }, row.metricPath) },
-                  { key: 'expr', title: '条件', render: (row) => `${row.operator} ${JSON.stringify(row.threshold)}` },
-                  { key: 'severity', title: '级别' },
-                  { key: 'enabled', title: '状态', render: (row) => (row.enabled === false ? h('span', { style: S.muted }, '停用') : '启用') },
+                  { key: 'expr', title: '条件', render: (row) => h('code', { style: S.code }, `${row.operator} ${JSON.stringify(row.threshold)}`) },
+                  { key: 'severity', title: '级别', render: (row) => h(Pill, { tone: row.severity === 'error' ? 'error' : 'warn' }, row.severity) },
+                  { key: 'enabled', title: '状态', render: (row) => (row.enabled === false ? h(Pill, { tone: 'dim' }, '停用') : h(Pill, { tone: 'ok' }, '启用')) },
                   {
-                    key: 'del', title: '', render: (row) => h('button', { style: S.btn, onClick: () => data.onDelete?.(row.id) }, '删除'),
+                    key: 'del', title: '', render: (row) => h('button', { style: { ...S.btn, padding: '3px 9px', fontSize: 11.5 }, onClick: () => data.onDelete?.(row.id) }, '删除'),
                   },
                 ],
                 rows: report.rules,
@@ -388,7 +622,7 @@ window.__ModuleLoader__.load({
               h(Table, {
                 columns: [
                   { key: 'missionId', title: '轮次', render: (row) => h('code', { style: S.code }, row.missionId) },
-                  { key: 'overall', title: '结论', render: (row) => h('span', { style: { color: tint(row.overall === 'pass' ? 'ok' : row.overall === 'fail' ? 'error' : row.overall === 'warn' ? 'warn' : 'dim') } }, overallText(row.overall)) },
+                  { key: 'overall', title: '结论', render: (row) => h(Pill, { tone: overallTone(row.overall) }, overallText(row.overall)) },
                   { key: 'pass', title: '通过', render: (row) => row.passedCount },
                   { key: 'fail', title: '失败', render: (row) => row.failedCount },
                   { key: 'missing', title: '缺失', render: (row) => row.missingCount },
@@ -418,16 +652,17 @@ window.__ModuleLoader__.load({
           setSaid(`保存失败：${error.message ?? error}`)
         }
       }
-      return h('div', { style: { ...S.row, alignItems: 'center' } },
-        h('input', { style: S.input, placeholder: '名称', value: form.name, onChange: update('name') }),
-        h('input', { style: S.input, placeholder: '指标路径，如 headline.acc', value: form.metricPath, onChange: update('metricPath') }),
-        h('select', { style: S.input, value: form.operator, onChange: update('operator') },
-          ['>=', '<=', '>', '<', '==', '!='].map((op) => h('option', { key: op, value: op }, op))),
-        h('input', { style: { ...S.input, minWidth: 90 }, placeholder: '阈值', value: form.threshold, onChange: update('threshold') }),
-        h('select', { style: S.input, value: form.severity, onChange: update('severity') },
-          h('option', { value: 'error' }, 'error'), h('option', { value: 'warning' }, 'warning')),
-        h('button', { style: S.btn, onClick: save }, '保存规则'),
-        said ? h('span', { style: { ...S.muted, fontSize: 12 } }, said) : null)
+      return h('div', { style: { ...S.card, padding: '12px 14px' } },
+        h('div', { style: { ...S.row, alignItems: 'center', gap: 8 } },
+          h('input', { style: { ...S.input, minWidth: 140 }, placeholder: '名称', value: form.name, onChange: update('name') }),
+          h('input', { style: { ...S.input, minWidth: 180 }, placeholder: '指标路径，如 headline.acc', value: form.metricPath, onChange: update('metricPath') }),
+          h('select', { style: { ...S.input, minWidth: 72 }, value: form.operator, onChange: update('operator') },
+            ['>=', '<=', '>', '<', '==', '!='].map((op) => h('option', { key: op, value: op }, op))),
+          h('input', { style: { ...S.input, minWidth: 80 }, placeholder: '阈值', value: form.threshold, onChange: update('threshold') }),
+          h('select', { style: { ...S.input, minWidth: 96 }, value: form.severity, onChange: update('severity') },
+            h('option', { value: 'error' }, 'error'), h('option', { value: 'warning' }, 'warning')),
+          h('button', { style: S.btnPrimary, onClick: save }, '保存规则'),
+          said ? h('span', { style: { ...S.muted, fontSize: 12 } }, said) : null))
     }
 
     // 6) 血缘与异常雷达
@@ -438,18 +673,19 @@ window.__ModuleLoader__.load({
       if (!graph) return h(Empty, null, '暂无血缘数据')
       const taskNodes = graph.nodes.filter((node) => node.kind === 'task')
       const artifactNodes = graph.nodes.filter((node) => node.kind === 'artifact')
+      const anomalyTotal = graph.summary?.anomalies ?? 0
       return h(Fragment, null,
         h('div', { style: S.row },
           h(Card, { title: '任务节点', value: taskNodes.length }),
           h(Card, { title: '产物节点', value: artifactNodes.length }),
           h(Card, { title: '边', value: graph.edges.length }),
-          h(Card, { title: '异常点', value: graph.summary?.anomalies ?? 0 })),
-        h('div', { style: { height: 16 } }),
+          h(Card, { title: '异常点', value: anomalyTotal, tone: anomalyTotal > 0 ? 'error' : undefined })),
+        h('div', { style: { height: 20 } }),
         h(Section, { title: '热点产物', hint: '被 2 个以上任务共享' },
           h(Table, {
             columns: [
               { key: 'path', title: '产物', render: (row) => h('code', { style: S.code }, row.path) },
-              { key: 'weight', title: '引用任务数', render: (row) => row.weight },
+              { key: 'weight', title: '引用任务数', render: (row) => h(Pill, { tone: 'accent' }, String(row.weight)) },
               { key: 'tasks', title: '任务', render: (row) => h('span', { style: S.muted }, row.tasks.join(', ')) },
             ],
             rows: graph.hubs,
@@ -460,19 +696,20 @@ window.__ModuleLoader__.load({
             columns: [
               { key: 'source', title: '从', render: (row) => h('code', { style: S.code }, row.source) },
               { key: 'target', title: '到', render: (row) => h('code', { style: S.code }, row.target) },
-              { key: 'kind', title: '关系' },
+              { key: 'kind', title: '关系', render: (row) => h(Pill, { tone: 'dim' }, row.kind) },
             ],
             rows: graph.edges.filter((edge) => edge.kind === 'round-chain').slice(0, 30),
             empty: '同一项目内至少两轮才会形成轮次链',
           })),
         h(Section, { title: '异常雷达', hint: '对每个数值指标做稳健 z 检测' },
           (graph.radar ?? []).length
-            ? graph.radar.map((item) => h('div', { key: item.metricPath, style: { marginBottom: 10 } },
-              h('div', { style: { fontSize: 12.5, marginBottom: 4 } }, h('code', { style: S.code }, item.metricPath),
-                h('span', { style: { ...S.muted, marginLeft: 6 } }, `中位数 ${item.median} · MAD ${item.mad}`)),
+            ? graph.radar.map((item) => h('div', { key: item.metricPath, style: { marginBottom: 14 } },
+              h('div', { style: { fontSize: 12.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 } },
+                h('code', { style: S.code }, item.metricPath),
+                h('span', { style: S.muted }, `中位数 ${item.median} · MAD ${item.mad}`)),
               h(Table, {
                 columns: [
-                  { key: 'taskId', title: '轮次' },
+                  { key: 'taskId', title: '轮次', render: (row) => h('code', { style: S.code }, row.taskId) },
                   { key: 'value', title: '值' },
                   { key: 'z', title: 'z' },
                   { key: 'direction', title: '方向', render: (row) => (row.direction === 'up' ? '偏高' : '偏低') },
@@ -487,18 +724,24 @@ window.__ModuleLoader__.load({
       if (error) return h(ErrorBox, { error })
       const [q, setQ] = React.useState(data?.q ?? '')
       return h(Fragment, null,
-        h('div', { style: { ...S.row, alignItems: 'center', marginBottom: 12 } },
-          h('input', { style: { ...S.input, minWidth: 320 }, placeholder: '搜标题、正文或回执内容', value: q, onChange: (event) => setQ(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter') data?.onSearch?.(q) } }),
-          h('button', { style: S.btn, onClick: () => data?.onSearch?.(q) }, '检索')),
+        h('div', { style: { ...S.row, alignItems: 'center', marginBottom: 16, gap: 8 } },
+          h('input', {
+            style: { ...S.input, flex: '1 1 280px', maxWidth: 440 },
+            placeholder: '搜标题、正文或回执内容',
+            value: q,
+            onChange: (event) => setQ(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') data?.onSearch?.(q) },
+          }),
+          h('button', { style: S.btnPrimary, onClick: () => data?.onSearch?.(q) }, '检索')),
         data?.loading ? h(Empty, null, '检索中…') : null,
         data?.results
           ? h(Table, {
             columns: [
               { key: 'taskId', title: '任务', render: (row) => h('code', { style: S.code }, row.taskId) },
               { key: 'title', title: '标题' },
-              { key: 'project', title: '项目', render: (row) => row.project || h('span', { style: S.muted }, '—') },
+              { key: 'project', title: '项目', render: (row) => (row.project ? h(Pill, { tone: 'dim' }, row.project) : h('span', { style: S.muted }, '—')) },
               { key: 'status', title: '状态', render: (row) => h(StatusDot, { status: row.status }) },
-              { key: 'at', title: '时间', render: (row) => shortTime(row.createdAt) },
+              { key: 'at', title: '时间', render: (row) => h('span', { style: S.muted }, shortTime(row.createdAt)) },
             ],
             rows: data.results,
             empty: '没有命中',
@@ -602,18 +845,22 @@ window.__ModuleLoader__.load({
       return h('div', { style: S.root },
         h('nav', { style: S.nav },
           h('div', { style: S.navTitle }, 'BridgeDeck'),
-          ...VIEWS.map((item) => h('button', {
-            key: item.id,
-            style: S.navItem(item.id === view.id),
-            onClick: () => setActive(item.id),
-          }, item.label)),
+          ...VIEWS.map((item) => {
+            const isActive = item.id === view.id
+            return h('button', {
+              key: item.id,
+              style: S.navItem(isActive),
+              onClick: () => setActive(item.id),
+            }, h('span', { style: S.navDot(isActive) }), item.label)
+          }),
           h('div', { style: { flex: 1 } }),
-          h('button', { style: { ...S.navItem(false), fontSize: 12 }, onClick: state.refresh }, '刷新')),
+          h('button', { style: { ...S.btn, width: '100%', textAlign: 'center' }, onClick: state.refresh }, '刷新')),
         h('div', { style: S.main },
           h('header', { style: S.header },
-            h('h1', { style: S.h1 }, view.label),
-            h('span', { style: S.sub },
-              state.loading ? '读取中…' : active === 'access' ? '只读观测 · 派单走 51688' : '数据来自本机 BridgeDeck SQLite')),
+            h('div', { style: S.headerLeft },
+              h('h1', { style: S.h1 }, view.label),
+              h('span', { style: S.sub },
+                state.loading ? '读取中…' : active === 'access' ? '只读观测 · 派单走 51688' : '本机 SQLite 实时观测'))),
           h('div', { style: S.body }, h(view.View, { data, error: state.error }))))
     }
 
@@ -652,19 +899,19 @@ window.__ModuleLoader__.load({
         }
       }
       return h('div', { style: { padding: '4px 0', maxWidth: 720 } },
-        h('div', { style: { ...S.muted, marginBottom: 12, lineHeight: 1.7 } },
-          'BridgeDeck 的数据目录与派单白名单。改动写入 <dataDir>/settings.json，**下次启动生效**（不会热改正在运行的插件）。'),
+        h('div', { style: { ...S.notice, marginBottom: 16 } },
+          'BridgeDeck 的数据目录与派单白名单。改动写入 <dataDir>/settings.json，下次启动生效（不会热改正在运行的插件）。'),
         h(Section, { title: '数据目录' },
           h('input', { style: { ...S.input, width: '100%', boxSizing: 'border-box' }, value: dataDir, onChange: (event) => setDataDir(event.target.value), placeholder: '留空则按默认规则推断' })),
         h(Section, { title: '派单白名单', hint: '每行一个绝对路径；留空 = 只允许沙箱' },
           h('textarea', {
-            style: { ...S.pre, width: '100%', boxSizing: 'border-box', minHeight: 96, resize: 'vertical' },
+            style: { ...S.prePlain, width: '100%', boxSizing: 'border-box', minHeight: 96, resize: 'vertical' },
             value: allowlist ?? '',
             onChange: (event) => setAllowlist(event.target.value),
             placeholder: 'D:\\work\\proj-a',
           })),
         h('div', { style: { ...S.row, alignItems: 'center' } },
-          h('button', { style: S.btn, onClick: save }, '保存'),
+          h('button', { style: S.btnPrimary, onClick: save }, '保存'),
           said ? h('span', { style: { ...S.muted, fontSize: 12 } }, said) : null,
           h('span', { style: { ...S.muted, fontSize: 12 } }, cfg.data ? `当前：${cfg.data.dataDir}` : '')))
     }
@@ -702,7 +949,6 @@ window.__ModuleLoader__.load({
         try {
           ctx.slots.inject(owner, () => ctx.slots.register({ name: owner, ...options }, Component))
         } catch (error) {
-          // 某个槽位不存在时不影响其它入口
           console.warn(`[dsh-bridgedeck] 槽位 ${owner}（${label}）注册失败：`, error?.message ?? error)
         }
       }
