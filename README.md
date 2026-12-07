@@ -3,12 +3,9 @@
 原生 DeepSeek Harness（DSH / Cordis）插件：**把外部 AI 的派单直连到 DSH 的隔离会话**，
 提供 MCP（Streamable HTTP）与 HTTP/SSE 两条通道，**零文件桥、零看门狗**。
 
-> 状态：**P1 / P2 / P3 已交付**。P1 = 直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论；
-> P2 = engine（Diff / 门禁 / 指标演化 / 血缘雷达，带 Python 等价对照）+ 5 个只读工具 + 控制台数据接口 +
-> `main` 全屏控制台（7 个中文视图）与设置页；P3 = 安装/回滚脚本 + 开源自查与脱敏 + 最终验收。
-> 真机首测按约定由用户手动退出 DSH 后执行，见 [docs/P3-ACCEPTANCE.md](docs/P3-ACCEPTANCE.md)。
->
-> 静态预览：[docs/preview/panel-preview.png](docs/preview/panel-preview.png)（组件真实渲染 + 合成数据，非装机截图）。
+> 状态：**v0.5.0 已完成真机端到端验证**。
+> - 完整闭环：零文件桥直连派单（MCP Streamable HTTP + HTTP/SSE）+ SQLite/FTS5 + 三层模型路由（兼容所有 DSH 订阅与 provider）+ 内嵌全中文 7 视图控制台 + 通用外部 AI `SKILL.md` + 一键安装/回滚脚本。
+> - 预览：[docs/preview/panel-preview.png](docs/preview/panel-preview.png)（组件真实渲染）。
 
 ## 它解决什么
 
@@ -127,8 +124,8 @@ GET  config · POST config（写 <dataDir>/settings.json，下次启动生效）
 
 ## 控制台（`main` 全屏面板）
 
-左侧竖向导航 + 右侧内容区，全中文 7 个视图：**任务总览 · 接入指引 · 两轮 Diff · 指标演化 · 回归门禁 · 血缘与雷达 · 全文检索**。
-侧边栏有独立入口（`sidebar.panellist`），设置页有 `dataDir` / `targetCwdAllowlist` 的配置区（`settings.section`）。
+**顶部单行清爽导航栏 + 全宽内容区**（不与 DSH 自身左侧栏挤压），全中文 7 个视图：**任务总览 · 接入指引 · 两轮 Diff · 指标演化 · 回归门禁 · 血缘与雷达 · 全文检索**。
+顶部栏右侧内置**实时运行状态灯**（每 3 秒心跳显示「运行中 · 空闲 / 执行中 N / 离线」）与**显眼模型选择器**（切换即保存），侧边栏有独立入口（`sidebar.panellist`），设置页有 `dataDir` / `defaultModel` / `targetCwdAllowlist` 配置区（`settings.section`）。
 
 - 只读观测 + 规则管理 + 设置；**页面不派单**，派单走带 token 的 51688（见「接入指引」里的可复制模板）。
 - 样式只用宿主主题令牌（`--dsw-alias-*`，带兜底值），不 import 任何宿主 UI 包，不写 DOM。
