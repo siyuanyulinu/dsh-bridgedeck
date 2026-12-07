@@ -990,15 +990,24 @@ window.__ModuleLoader__.load({
           h('div', { style: S.body }, h(view.View, { data, error: state.error }))))
     }
 
-    // 侧边栏入口（sidebar.panellist）：点一下切到主面板
+    // 侧边栏入口图标（sidebar.panellist）：宿主自动渲染整行按钮、label 文字与点击切换，
+    // 这里只返回 16×16 线性 SVG 图标，与「插件 / 插件市场 / 记忆系统」视觉完全一致。
     function PanelListEntry() {
-      return h('button', {
-        type: 'button',
-        style: { ...S.navItem(false), padding: '6px 8px' },
-        onClick: () => {
-          try { hostCtx?.layout?.selectPanel(PANEL_ID) } catch { /* 宿主未提供 layout */ }
-        },
-      }, 'BridgeDeck 控制台')
+      return h('svg', {
+        width: 16,
+        height: 16,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+      h('rect', { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }),
+      h('rect', { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }),
+      h('rect', { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }),
+      h('path', { d: 'M14 17.5h7M17.5 14v7' }))
     }
 
     // 设置页配置区（settings.section）
