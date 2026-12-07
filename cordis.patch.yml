@@ -1,0 +1,16 @@
+# dsh-bridgedeck bundle 层：把本插件挂进 DSH 配置树。
+# id 全局唯一；name 必须是本包的包名（加载器据此解析模块）。
+# config 只是初始值，用户可在自己 profile 的 cordis.patch.yml 里覆盖同名字段。
+- insert:
+    - id: dsh-bridgedeck
+      name: 'dsh-bridgedeck'
+      config:
+        host: '127.0.0.1'          # 只允许回环地址（安全默认，配别的值会拒绝启动）
+        port: 51688                # 独立端口；51630/51631/50551/51608/51615/62428 为保留端口
+        token: ''                  # 空 = 首次启动自动生成并写入 <dataDir>/token
+        dataDir: ''                # 空 = 按 README 的默认目录规则推断
+        sandboxDir: ''             # 空 = <dataDir>/sandbox
+        targetCwdAllowlist: []     # 允许 target_cwd 指定的外部工程目录（空 = 只允许沙箱）
+        maxConcurrent: 2           # 同时执行的派单数
+        taskTimeoutMs: 1800000     # 单任务超时（30 分钟）
+        workspaceTitle: 'BridgeDeck' # 侧边栏独立工作区的名字

@@ -1,0 +1,17 @@
+# 依赖与构建产物
+node_modules/
+pnpm-lock.yaml
+
+# 测试与演示产生的临时文件
+.out-*.log
+debug-*.mjs
+*.db
+*.db-wal
+*.db-shm
+demo-data/
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

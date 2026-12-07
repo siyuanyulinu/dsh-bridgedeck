@@ -1,0 +1,99 @@
+// 运行时装配：配置 → 存储 → 队列/执行器 → 独立端口服务 → 独立工作区。
+// 这一层不触碰任何 DSH 全局钩子，只在 ctx.effect 里持有自己的生命周期。
+import os from 'node:os'
+import path from 'node:path'
+import { createCwdResolver, ensureRuntimeDirs, resolveConfig } from './config.js'
+import { openStore } from './store/db.js'
+import { createRunner } from './runner/queue.js'
+import { createDshExecutor } from './runner/executor.js'
+import { createApiServer } from './server/http.js'
+
+export const VERSION = '0.1.0'
+
+/**
+ * @param {object} options
+ * @param {object|null} options.ctx      Cordis 上下文（无 ctx 时仅用于本地测试：必须自带 executor）
+ */
+export function createRuntime({
+  ctx = null,
+  config = {},
+  logger = console,
+  executor = null,
+  version = VERSION,
+  cwd = process.cwd(),
+  homeDir = os.homedir(),
+  isWritable,
+} = {}) {
+  const cfg = ensureRuntimeDirs(resolveConfig(config, { cwd, homeDir, isWritable }))
+  const store = openStore({ file: path.join(cfg.dataDir, 'bridgedeck.db'), logger })
+  const exec = executor ?? createDshExecutor({ ctx, logger })
+  const runner = createRunner({
+    store,
+    executor: exec,
+    maxConcurrent: cfg.maxConcurrent,
+    taskTimeoutMs: cfg.taskTimeoutMs,
+    defaultCwd: cfg.sandboxDir,
+    resolveCwd: createCwdResolver(cfg),
+    logger,
+  })
+  runner.engineInfo = { store: store.engine, fts: Boolean(store.fts), executor: exec.kind ?? 'dsh' }
+
+  const api = createApiServer({ runner, cfg, logger, version })
+  let started = false
+  let workspace = null
+
+  async function start() {
+    if (started) return { cfg, port: api.address?.port }
+    started = true
+    workspace = await ensureWorkspace(ctx, cfg, logger)
+    const { port } = await api.listen()
+    logger.info?.(
+      `[dsh-bridgedeck] 就绪 http://${cfg.host}:${port}（数据目录 ${cfg.dataDir}；沙箱 ${cfg.sandboxDir}；`
+      + `存储 ${store.engine}${store.fts ? '+fts5' : ''}；MCP ${(await api.mcpAvailable()) ? '可用' : '不可用（走 /api 降级）'}）`,
+    )
+    if (cfg.tokenGenerated) {
+      logger.info?.(`[dsh-bridgedeck] 首次启动已生成访问 token，保存在 ${cfg.tokenFile}（Bearer 鉴权已开启）`)
+    }
+    return { cfg, port }
+  }
+
+  async function stop() {
+    if (!started) return
+    started = false
+    try { await api.close() } catch (error) { logger.warn?.(`[dsh-bridgedeck] 关闭服务失败：${error?.message ?? error}`) }
+    try { runner.close() } catch { /* 忽略 */ }
+    try { exec.dispose?.() } catch { /* 忽略 */ }
+    try { store.close() } catch { /* 忽略 */ }
+    workspace = null
+  }
+
+  return {
+    cfg,
+    store,
+    runner,
+    api,
+    get workspace() { return workspace },
+    start,
+    stop,
+  }
+}
+
+/**
+ * 注册独立工作区（侧边栏里的一个项目分组）。
+ * 失败不致命：没有该服务或写入失败时，派单仍在沙箱目录里跑，只是不额外挂项目。
+ */
+export async function ensureWorkspace(ctx, cfg, logger = console) {
+  try {
+    const registry = ctx?.get?.('workspaceRegistry') ?? ctx?.workspaceRegistry
+    if (!registry || typeof registry.create !== 'function') {
+      logger.info?.('[dsh-bridgedeck] 宿主未提供 workspaceRegistry，跳过独立工作区注册（不影响派单）')
+      return null
+    }
+    const project = await registry.create(cfg.sandboxDir, cfg.workspaceTitle)
+    logger.info?.(`[dsh-bridgedeck] 独立工作区就绪：${cfg.workspaceTitle} → ${cfg.sandboxDir}`)
+    return project ?? null
+  } catch (error) {
+    logger.warn?.(`[dsh-bridgedeck] 独立工作区注册失败（不影响派单）：${error?.message ?? error}`)
+    return null
+  }
+}

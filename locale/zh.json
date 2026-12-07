@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "BridgeDeck 直连派单",
+    "description": "把外部 AI 的派单直连到 DSH 隔离会话：MCP 与 HTTP/SSE 双通道，任务只在独立沙箱与独立会话里跑，零文件桥。"
+  }
+}

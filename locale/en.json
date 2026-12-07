@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "BridgeDeck dispatch",
+    "description": "Dispatches external AI tasks straight into isolated DSH sessions over MCP and HTTP/SSE; work stays in its own sandbox and session namespace, with no file bridge."
+  }
+}

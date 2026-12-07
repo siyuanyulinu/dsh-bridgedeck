@@ -1,0 +1,116 @@
+---
+name: dsh-bridgedeck
+description: 把任务派给本机 DeepSeek Harness（DSH）的隔离会话执行，并取回流式进度与结构化结果。适用于「外部 AI 需要调用 DSH 干活」或「本机需要一条不经过文件桥的派单通道」的场景；支持 MCP 与 HTTP/SSE 两种接法。
+---
+
+# dsh-bridgedeck 外部调用 Skill
+
+这个 Skill 让任何 AI 工具（Antigravity、Claude Code、Codex、Cursor、Cline…）**直接**把任务派给本机的 DSH 执行：
+不需要 `codex-bridge` 那种 `inbox/outbox` 文件夹，也不需要 `_watch.lock` 看门狗。
+
+派单只在 DSH 的**独立工作区 + 独立会话命名空间 + 独立数据目录**里跑，不会串到你正在用的会话。
+
+---
+
+## 0. 先确认 DSH 侧已就绪
+
+| 项目 | 怎么确认 |
+|---|---|
+| 插件已安装并启用 | DSH → 插件（Plugins）里能看到 `BridgeDeck 直连派单` |
+| 服务已起来 | `curl http://127.0.0.1:51688/health` 返回 `{"ok":true,…}` |
+| token | 在 `<dataDir>/token` 文件里；`<dataDir>` 由 `/health` 的 `dataDir` 字段给出 |
+
+`/health` 是唯一免鉴权接口；其余接口都要 `Authorization: Bearer <token>`。
+
+---
+
+## 1. 接入方式 A：MCP（推荐）
+
+MCP 客户端配置（Streamable HTTP）：
+
+```jsonc
+{
+  "mcpServers": {
+    "dsh-bridgedeck": {
+      "type": "streamableHttp",
+      "url": "http://127.0.0.1:51688/mcp",
+      "headers": { "Authorization": "Bearer <token>" },
+      "timeout": 120000
+    }
+  }
+}
+```
+
+> 若你的客户端不支持自定义 header，且只在本机使用，可在插件配置里显式设一个 token 并用不带的简化客户端；
+> **不要**为了省事把端口暴露到公网。
+
+连上后有 5 个工具：`bridgedeck_dispatch` / `bridgedeck_status` / `bridgedeck_stream` / `bridgedeck_wait_result` / `bridgedeck_cancel`。
+
+## 2. 接入方式 B：HTTP 降级（无需 MCP SDK）
+
+```bash
+BASE=http://127.0.0.1:51688
+AUTH="Authorization: Bearer $(cat <dataDir>/token)"
+
+# 派单
+curl -s -X POST $BASE/api/dispatch -H "$AUTH" -H 'content-type: application/json' \
+  -d '{"prompt":"把 src/foo.js 里的 x 改成 y，并跑测试","title":"小重构"}'
+
+# 查状态
+curl -s $BASE/api/status/<task_id> -H "$AUTH"
+
+# 实时流（SSE；EventSource 无法带 header 时用 ?token=）
+curl -N "$BASE/api/events/<task_id>?token=<token>"
+
+# 阻塞等结果
+curl -s -X POST $BASE/api/wait/<task_id> -H "$AUTH" -H 'content-type: application/json' -d '{"timeout_ms":120000}'
+
+# 取消
+curl -s -X POST $BASE/api/cancel/<task_id> -H "$AUTH"
+```
+
+## 3. 五个工具/接口的语义
+
+| 名称 | 入参 | 返回 |
+|---|---|---|
+| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`wait_ms?` | `{task:{taskId,status,…}}`（给了 `wait_ms` 则顺带带回进度） |
+| `bridgedeck_status` | `task_id?`、`limit?` | 单任务状态，或最近任务列表 |
+| `bridgedeck_stream` | `task_id`、`since?`、`follow_ms?` | `{events, next_cursor, task}`：游标式增量；连续调用即流式跟随 |
+| `bridgedeck_wait_result` | `task_id`、`timeout_ms?` | `{status, markdown, json, error}` |
+| `bridgedeck_cancel` | `task_id` | `{ok, status}` |
+
+`target_cwd` 的安全规则：**不传 = 在受管沙箱里跑**；传了必须在沙箱内，或在插件配置 `targetCwdAllowlist` 里报备过，否则返回 `BRIDGEDECK_CWD_DENIED`。
+
+事件 `kind` 词表：`status`（queued/running/turn-start/turn-end…）、`assistant`（模型文本增量或整段）、`tool`（工具名与成败）、`user`、`session`（未识别的会话事件类型）、`done`（终态，带 `markdown`/`json`/`error`）。
+
+---
+
+## 4. 给 AI 自动安装时的默认规则（重要）
+
+如果让 AI 自动部署本插件，**用户没有指定目录时**，按下面顺序落位，不要自己发明路径：
+
+1. 默认：**当前会话工作区的上一级目录**下建 `dsh-bridgedeck/`
+   （例：工作区是 `/home/me/proj`，则用 `/home/me/dsh-bridgedeck/`；工作区是 `D:\work\proj`，则用 `D:\work\dsh-bridgedeck\`）。
+   这样数据不会进入被 git 管理的仓库目录，避免污染版本库。
+2. 上一级目录不存在或不可写 → 回退 `~/.dsh-bridgedeck/`。
+3. 用户显式给了路径 → 用用户的，不推断。
+
+插件内部同一套规则（`src/config.js: resolveDataDir`），所以两边不会打架；数据目录里放 `bridgedeck.db`（任务/事件/检索）、`token`、`sandbox/`（派单默认工作目录）。
+
+## 5. 安全边界（别跳过这段）
+
+- 服务**只监听回环地址**，配置成非 127.0.0.1/::1 会直接拒绝启动。
+- 默认强制 Bearer token（首次启动自动生成）。
+- `target_cwd` 默认只允许沙箱子目录；要动真实工程目录必须显式加白名单。
+- 派单会真的在本机执行命令（DSH 是 coding agent），**不要把这个端口转发给不可信来源**。
+
+## 6. 常见错误码
+
+| code | 含义 / 处理 |
+|---|---|
+| `BRIDGEDECK_UNAUTHORIZED` | token 缺失或不匹配；去 `<dataDir>/token` 取 |
+| `BRIDGEDECK_NOT_FOUND` | task_id 不存在（或服务换了数据目录） |
+| `BRIDGEDECK_CWD_DENIED` | `target_cwd` 不在沙箱/白名单内 |
+| `BRIDGEDECK_CWD_NOT_FOUND` / `BRIDGEDECK_CWD_INVALID` | 目录不存在 / 不是绝对路径 |
+| `BRIDGEDECK_NO_AGENT_SERVICE` | 该 profile 没挂 agent driver，派单不可用（插件本身仍能起来） |
+| `BRIDGEDECK_ALREADY_FINISHED` | 任务已终态，不能再取消 |

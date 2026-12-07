@@ -1,0 +1,106 @@
+# dsh-bridgedeck
+
+原生 DeepSeek Harness（DSH / Cordis）插件：**把外部 AI 的派单直连到 DSH 的隔离会话**，
+提供 MCP（Streamable HTTP）与 HTTP/SSE 两条通道，**零文件桥、零看门狗**。
+
+> 状态：**P1 已交付**（直连派单闭环 + SQLite + 自动化测试 + SKILL.md + API 核查结论）。
+> P2（内嵌全中文控制台：任务总览 / 派单台 / 两轮 Diff / 指标演化 / 回归门禁 / 血缘与异常雷达 / 全文检索）与
+> P3（开源发布收口 + 安装/回滚脚本）尚未开始，见文末「路线图」。
+
+## 它解决什么
+
+旧的 `codex-bridge` 靠 `inbox/outbox` 文件夹 + `_watch.lock` 看门狗传递任务。这套东西有三个天然缺陷：
+轮询延迟、文件竞态、以及「谁也说不清对方现在在干什么」。本插件把通道换成进程内服务：
+
+```
+外部 AI（Antigravity / Claude Code / Codex / Cursor）
+        │  MCP Streamable HTTP  或  HTTP + SSE
+        ▼
+  :51688  dsh-bridgedeck 服务（只绑 127.0.0.1，强制 Bearer token）
+        ▼
+  ctx.agents.create({ sessionId: 'bd-…', meta: { cwd: <sandbox> } })
+        ▼
+  DSH 隔离会话：独立数据目录 + 独立会话命名空间 + 侧边栏独立工作区分组
+        ▼
+  结构化回执（Markdown + JSON）落 SQLite，事件流同步推给调用方
+```
+
+## 安装
+
+**不要热改正在运行的 DSH。** 正确姿势：
+
+1. 完全退出 DSH；
+2. 重新打开 DSH → **插件（Plugins）→ 添加插件 → 从本地目录选择**本仓库目录；
+3. 在插件列表里启用 `BridgeDeck 直连派单`；
+4. 打开应用后访问 `http://127.0.0.1:51688/health` 自检。
+
+token 在首次启动时自动生成，位置在 `/health` 返回的 `dataDir` 下的 `token` 文件。
+
+## 配置
+
+写在你自己 profile 的 `cordis.patch.yml`（用 `id: dsh-bridgedeck` 覆盖）里，字段见 `cordis.patch.yml` 注释：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `host` | `127.0.0.1` | 只允许回环地址，填别的会拒绝启动 |
+| `port` | `51688` | `51630/51631/50551/51608/51615/62428` 为保留端口（前者是本机 `dsh-as-mcp-server` 的实际/文档端口） |
+| `token` | 空 | 空 = 首次启动自动生成并落盘 |
+| `dataDir` | 见下 | 数据目录（SQLite、token、沙箱） |
+| `sandboxDir` | `<dataDir>/sandbox` | 派单默认工作目录 |
+| `targetCwdAllowlist` | `[]` | 允许 `target_cwd` 指定的外部工程目录；空 = 只允许沙箱 |
+| `maxConcurrent` | `2` | 同时执行的派单数 |
+| `taskTimeoutMs` | `1800000` | 单任务超时 |
+| `workspaceTitle` | `BridgeDeck` | 侧边栏独立工作区的名字 |
+
+### 数据目录的默认落位规则（也是给 AI 自动安装的规则）
+
+1. **显式 `dataDir`** 优先；
+2. 未指定 → **当前会话工作区的上一级目录**下的 `dsh-bridgedeck/`
+   （例：工作区 `D:\work\proj` → `D:\work\dsh-bridgedeck`）。这样数据不会掉进被 git 管理的仓库；
+3. 上一级不存在/不可写 → `~/.dsh-bridgedeck/`。
+
+实现见 `src/config.js` 的 `resolveDataDir()`，有对应单测。
+
+## 接口
+
+五个核心工具 / 接口：`bridgedeck_dispatch`、`bridgedeck_status`、`bridgedeck_stream`、`bridgedeck_wait_result`、`bridgedeck_cancel`。
+MCP 接入、HTTP 降级调用、事件词表、错误码都在 [SKILL.md](skills/dsh-bridgedeck/SKILL.md) 里，可直接交给外部 AI 使用。
+
+## 安全
+
+- 只监听回环地址；默认强制 Bearer token；`/health` 之外全部鉴权。
+- `target_cwd` 默认只能落在沙箱内，白名单为空时**不允许**在外部目录执行。
+- 派单等于在本机跑一个 coding agent —— **不要把这个端口转发或暴露到公网**。
+
+## 开发与测试
+
+```bash
+node --test tests/        # 或 npm test
+node tests/smoke.mjs      # 起真服务 + 真 MCP 客户端握手 + curl 实录
+npm pkg ...               # 无需构建步骤：源码即产物
+```
+
+测试不需要安装进 DSH：执行器是接口化的，测试用 `createMockExecutor()`。
+MCP 相关测试会从本机 DSH 安装目录/profile 解析 `@modelcontextprotocol/sdk`（见 `docs/API-FINDINGS.md` §5）。
+
+## 已知限制（不粉饰）
+
+1. **「独立工作区」是降级实现**：能建一个真实的 Workspace（侧边栏多一个项目分组）+ 独立会话/数据，
+   但插件 API 没有注册顶层独立应用的能力，也做不到让这些会话在用户侧边栏里完全隐身。
+2. **没有会话删除 API**：卸载时只能清服务、数据目录与配置；已产生的派单会话日志会留在 `BridgeDeck` 分组里，需要时由用户归档。
+3. **MCP 的 `bridgedeck_stream` 是游标长轮询**，不是服务端推送；真正的推送走 SSE `/api/events/<task_id>`。
+4. **P1 没有 UI**：控制台面板在 P2；本轮验收以源码、单测、本地起服务的 curl/客户端实录为准。
+
+## 版本锚点
+
+针对 DSH `0.2.2-rc.5` / Electron 44.7 / Node 24 开发与验证；所有 DSH API 触点收敛在 `src/runner/executor.js` 与
+`src/runtime.js`（工作区注册），升级后先跑 `docs/API-FINDINGS.md` 里的探针再改这里。
+
+## 路线图
+
+- **P2**：`main` 全屏中文控制台（7 视图）+ `python → JS` 移植 engine（Diff / 指标演化 / 回归门禁 / 血缘与异常雷达）+ 只读查询工具（`bridgedeck_search / diff / series / check_rules / lineage`）。
+- **P3**：`install-local` / `rollback-local` 脚本、安装验收说明、测试报告、发布收口。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。
