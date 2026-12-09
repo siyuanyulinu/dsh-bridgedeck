@@ -128,16 +128,37 @@ export function createDshExecutor({ ctx, logger = console, resolveModel = null, 
         // ---- 模型路由：单次派单 > 插件 defaultModel > DSH 部署默认 ----
         const selection = await resolveSelection(resolveModel, task.model)
         onEvent({ kind: 'status', status: 'model-selected', model: selection.ref, source: selection.source })
-        onEvent({ kind: 'status', status: 'creating-session', sessionId, model: selection.ref })
+
+        // ---- 预设工具集挂载（对齐 dsh-api-session-controller.composeAgent）：
+        // 若不通过 ctx.agentPresets.mount(agentCtx, resolvedId) 挂载默认预设，
+        // 隔离会话会缺少 write / edit / bash / pwsh 等核心编程工具。
+        const presets = service('agentPresets')
+        let agentPresetId
+        let setup
+        if (presets && typeof presets.resolve === 'function' && typeof presets.mount === 'function') {
+          const resolved = await presets.resolve(task.agentPreset)
+          agentPresetId = resolved?.id
+          if (agentPresetId) {
+            setup = async (agentCtx) => {
+              await presets.mount(agentCtx, agentPresetId)
+            }
+          }
+        }
+
+        onEvent({ kind: 'status', status: 'creating-session', sessionId, model: selection.ref, agentPreset: agentPresetId ?? null })
 
         handle = await agents.create({
           sessionId,
           // meta.cwd 必须是绝对路径（dsh-session 校验），派单就在这个目录里干活
-          meta: { cwd },
+          meta: {
+            cwd,
+            ...(agentPresetId ? { agentPreset: agentPresetId } : {}),
+          },
           // 空 agentOptions 会让 step 无法准备（NO_ADAPTER）→ 秒结束的空 turn
           agentOptions: agentOptionsOf(selection),
+          ...(setup ? { setup } : {}),
         })
-        onEvent({ kind: 'status', status: 'agent-ready', sessionId, model: selection.ref })
+        onEvent({ kind: 'status', status: 'agent-ready', sessionId, model: selection.ref, agentPreset: agentPresetId ?? null })
 
         await handle.agent.followup({
           content: [{ type: 'text', text: prompt }],

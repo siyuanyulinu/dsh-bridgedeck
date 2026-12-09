@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import { createRuntime, VERSION } from '../src/runtime.js'
-import { createMockExecutor } from '../src/runner/executor.js'
+import { createDshExecutor, createMockExecutor } from '../src/runner/executor.js'
 import { openStore } from '../src/store/db.js'
 import { runTool } from '../src/server/mcp.js'
 import { saveSettings } from '../src/server/ui-router.js'
@@ -154,4 +154,64 @@ test('#1 #7 #10 #11 capabilities / wait_result_ms / CORS / 禁非 SSE 查询串 
     await rt.stop()
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('执行器：宿主提供 agentPresets 时必须 resolve 并在 setup 中 mount（确保具备 write/edit/bash 工具）', async () => {
+  const mounted = []
+  let capturedCreateOpts = null
+  const fakeAgentCtx = { kind: 'fake-agent-ctx' }
+  const fakeCtx = {
+    on() {},
+    get(name) {
+      if (name === 'agentPresets') {
+        return {
+          async resolve(id) { return { id: id ?? 'default-coding-preset' } },
+          async mount(agentCtx, presetId) { mounted.push({ agentCtx, presetId }) },
+        }
+      }
+      if (name === 'agents') {
+        return {
+          async create(opts) {
+            capturedCreateOpts = opts
+            if (typeof opts.setup === 'function') await opts.setup(fakeAgentCtx)
+            return {
+              agent: {
+                async followup() {},
+                async whenIdle() {},
+                cancel() {},
+              },
+              async dispose() {},
+            }
+          },
+        }
+      }
+      if (name === 'sessions') {
+        return {
+          get() {
+            return {
+              deriveMessages: () => [{ role: 'assistant', content: [{ type: 'text', text: 'ok' }] }],
+            }
+          },
+        }
+      }
+      return undefined
+    },
+  }
+  const exec = createDshExecutor({
+    ctx: fakeCtx,
+    resolveModel: async () => ({ provider: 'opencode-go', model: 'deepseek-v4.1-flash', ref: 'opencode-go/deepseek-v4.1-flash', source: 'requested' }),
+    turnGraceMs: 10,
+  })
+  const run = exec.start({
+    task: { id: 'preset-test-1', model: 'opencode-go/deepseek-v4.1-flash' },
+    prompt: 'hello',
+    cwd: os.tmpdir(),
+    onEvent() {},
+  })
+  const result = await run.promise
+  assert.equal(result.markdown, 'ok')
+  assert.equal(capturedCreateOpts.meta.agentPreset, 'default-coding-preset')
+  assert.equal(mounted.length, 1)
+  assert.equal(mounted[0].agentCtx, fakeAgentCtx)
+  assert.equal(mounted[0].presetId, 'default-coding-preset')
 })
