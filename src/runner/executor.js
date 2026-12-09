@@ -158,7 +158,27 @@ export function createDshExecutor({ ctx, logger = console, resolveModel = null, 
           agentOptions: agentOptionsOf(selection),
           ...(setup ? { setup } : {}),
         })
-        onEvent({ kind: 'status', status: 'agent-ready', sessionId, model: selection.ref, agentPreset: agentPresetId ?? null })
+
+        // 无人值守隔离会话防卡死：保持 workspace-write 沙箱不变，但把审批策略设为 never
+        // （dsh-user-approval:200 → 越界需人工授权的操作直接返回 rejected，绝不挂起卡死等弹窗）。
+        const approval = service('approval')
+        let approvalPolicy = null
+        if (approval && typeof approval.setPolicy === 'function') {
+          try {
+            approval.setPolicy(handle.agent, 'never')
+            approvalPolicy = 'never'
+          } catch (error) {
+            logger.warn?.(`[dsh-bridgedeck] 设置无人值守审批策略失败（不影响派单）：${error?.message ?? error}`)
+          }
+        }
+        onEvent({
+          kind: 'status',
+          status: 'agent-ready',
+          sessionId,
+          model: selection.ref,
+          agentPreset: agentPresetId ?? null,
+          approvalPolicy,
+        })
 
         await handle.agent.followup({
           content: [{ type: 'text', text: prompt }],

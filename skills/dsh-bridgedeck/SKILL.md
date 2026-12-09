@@ -44,7 +44,7 @@ MCP 客户端配置（Streamable HTTP）：
 > 若你的客户端不支持自定义 header，且只在本机使用，可在插件配置里显式设一个 token 并用不带的简化客户端；
 > **不要**为了省事把端口暴露到公网。
 
-连上后有 10 个工具：派单 5 个（`bridgedeck_dispatch` / `status` / `stream` / `wait_result` / `cancel`）
+连上后有 11 个工具：能力查询 1 个（`bridgedeck_capabilities`）＋派单 5 个（`bridgedeck_dispatch` / `status` / `stream` / `wait_result` / `cancel`）
 ＋只读查询 5 个（`bridgedeck_search` / `diff` / `series` / `check_rules` / `lineage`）。
 
 ## 2. 接入方式 B：HTTP 降级（无需 MCP SDK）
@@ -76,7 +76,8 @@ curl -s -X POST $BASE/api/cancel/<task_id> -H "$AUTH"
 
 | 名称 | 入参 | 返回 |
 |---|---|---|
-| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`project?`、`parent_task_id?`、`model?`、`wait_ms?` | `{task:{taskId,status,model,…}}`（给了 `wait_ms` 则顺带带回进度） |
+| `bridgedeck_capabilities` | 无 | `{version, ready, sandboxDir, targetCwdAllowlist, hasAgentDriver, defaultModel, maxConcurrent, taskTimeoutMs, constraints}`（首次派单前或 `CWD_DENIED` 时先查） |
+| `bridgedeck_dispatch` | `prompt`（必填）、`title?`、`target_cwd?`、`project?`、`parent_task_id?`、`model?`、`wait_result_ms?`、`first_event_ms?` | `{task:{taskId,status,model,…}}`（给了 `wait_result_ms` 则阻塞等到终态） |
 | `bridgedeck_status` | `task_id?`、`limit?` | 单任务状态，或最近任务列表 |
 | `bridgedeck_stream` | `task_id`、`since?`、`follow_ms?` | `{events, next_cursor, task}`：游标式增量；连续调用即流式跟随 |
 | `bridgedeck_wait_result` | `task_id`、`timeout_ms?` | `{status, markdown, json, error, timedOut}` |
@@ -133,12 +134,17 @@ curl -s http://127.0.0.1:51688/api/models -H "Authorization: Bearer <token>"
 
 插件内部同一套规则（`src/config.js: resolveDataDir`），所以两边不会打架；数据目录里放 `bridgedeck.db`（任务/事件/检索）、`token`、`sandbox/`（派单默认工作目录）。
 
-## 5. 安全边界（别跳过这段）
+## 5. 派单边界与安全规则（别跳过这段）
 
-- 服务**只监听回环地址**，配置成非 127.0.0.1/::1 会直接拒绝启动。
-- 默认强制 Bearer token（首次启动自动生成）。
-- `target_cwd` 默认只允许沙箱子目录；要动真实工程目录必须显式加白名单。
-- 派单会真的在本机执行命令（DSH 是 coding agent），**不要把这个端口转发给不可信来源**。
+- **不是文件读写工具，而是单轮（one-turn）任务派单**：一次派单只执行一个 turn，中途不能追问或纠偏，请一次性给足上下文与验收标准。
+- **可写目录边界 = `target_cwd`**：
+  - 不传 `target_cwd` → 落在受管沙箱 `sandbox/`；传了 → 真实路径（`realpathSync` 解析符号链接/junction 后）必须在沙箱或 `targetCwdAllowlist` 内，否则返回 `BRIDGEDECK_CWD_DENIED`。
+  - 子会话的可写沙箱根就是本次 `target_cwd`，**无法写入该目录树之外的文件**；白名单只决定允许落到哪里，不扩大单次派单的可写范围。
+  - **跨多个目录改动**：拆成多次派单（可用 `parent_task_id` 串联），或把共同工程父目录加入白名单后作为 `target_cwd` 传入。
+  - 首次派单前或被拒时，先调 `bridgedeck_capabilities`（或 `GET /api/capabilities`）查看实际沙箱与白名单。
+- **无人值守防卡死**：隔离会话自动挂载宿主默认 `agentPresets`（含 `write / edit / bash / pwsh` 工具），保持 `workspace-write` 沙箱并将审批策略设为 `never`——**工作区内免弹窗直接执行；一旦越界或触发人工授权操作，会立即返回 `rejected` 而非卡死等待弹窗**。
+- **禁止混用桌面自动化**：派单后切勿退回 computer-use / 点屏幕打字补刀，否则双写冲突且不可追溯。
+- **回环鉴权**：服务只监听 `127.0.0.1` / `::1`；默认强制 Bearer token（`?token=` 仅限 SSE `GET /api/events/*`）；**不要把端口转发到公网**。
 
 ## 6. 常见错误码
 

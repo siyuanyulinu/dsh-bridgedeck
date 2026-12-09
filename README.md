@@ -160,10 +160,16 @@ curl -s http://127.0.0.1:51688/api/models -H "Authorization: Bearer <token>"
 
 `project` 与 `parent_task_id` 是门禁/血缘的挂载点，`dispatch` 时可选传入。
 
-## 安全
+## 安全与派单边界
 
-- 只监听回环地址；默认强制 Bearer token；`/health` 之外全部鉴权。
-- `target_cwd` 默认只能落在沙箱内，白名单为空时**不允许**在外部目录执行。
+- **只监听回环地址 + 强制鉴权**：默认强制 Bearer token；除 `/health`（最小状态，不吐本机路径）外全部鉴权；`?token=` 查询串仅限 SSE `GET /api/events/*`；CORS 仅放行本机回环与 `dsh-app://app`。
+- **可写目录边界（重要）**：
+  - 子会话的可写沙箱根即本次传入的 `target_cwd`（不传则落在受管沙箱 `sandbox/`），子会话**写不了 `target_cwd` 目录树以外的文件**；
+  - `targetCwdAllowlist` 白名单只决定允许落到哪些外部工程目录，不会扩大单次派单的可写范围；
+  - **跨多个独立目录的改动**：必须拆成多次派单（可用 `parent_task_id` 串联），或将共同的工程父目录加入白名单作为 `target_cwd`（切勿把整个磁盘根目录加入白名单）。
+  - 首次派单前可调 `bridgedeck_capabilities`（或 `GET /api/capabilities`）查看当前沙箱、白名单、默认模型与并发上限。
+- **无人值守防卡死（审批策略）**：隔离会话自动挂载宿主默认 `agentPresets`（具备完整 `write / edit / bash / pwsh` 工具），同时保持 `workspace-write` 沙箱并将审批策略设为 `never`——**工作区内直接免弹窗执行，任何越界或需人工弹窗授权的操作会立刻返回 `rejected` 而不是挂起卡死等超时**。
+- **单轮即止 & 禁止混用桌面自动化**：一次派单只执行一个 turn，请一次性给足上下文与验收标准；派单被拒或失败时，切勿退回到桌面自动化（computer-use）点屏幕补刀。
 - 派单等于在本机跑一个 coding agent —— **不要把这个端口转发或暴露到公网**。
 
 ## 开发与测试

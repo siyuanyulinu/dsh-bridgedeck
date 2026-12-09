@@ -156,10 +156,16 @@ test('#1 #7 #10 #11 capabilities / wait_result_ms / CORS / 禁非 SSE 查询串 
   }
 })
 
-test('执行器：宿主提供 agentPresets 时必须 resolve 并在 setup 中 mount（确保具备 write/edit/bash 工具）', async () => {
+test('执行器：宿主提供 agentPresets 与 approval 时必须 mount 预设并将审批设为 never 防卡死', async () => {
   const mounted = []
+  const approvalCalls = []
   let capturedCreateOpts = null
   const fakeAgentCtx = { kind: 'fake-agent-ctx' }
+  const fakeAgent = {
+    async followup() {},
+    async whenIdle() {},
+    cancel() {},
+  }
   const fakeCtx = {
     on() {},
     get(name) {
@@ -169,17 +175,18 @@ test('执行器：宿主提供 agentPresets 时必须 resolve 并在 setup 中 m
           async mount(agentCtx, presetId) { mounted.push({ agentCtx, presetId }) },
         }
       }
+      if (name === 'approval') {
+        return {
+          setPolicy(agent, policy) { approvalCalls.push({ agent, policy }) },
+        }
+      }
       if (name === 'agents') {
         return {
           async create(opts) {
             capturedCreateOpts = opts
             if (typeof opts.setup === 'function') await opts.setup(fakeAgentCtx)
             return {
-              agent: {
-                async followup() {},
-                async whenIdle() {},
-                cancel() {},
-              },
+              agent: fakeAgent,
               async dispose() {},
             }
           },
@@ -214,4 +221,7 @@ test('执行器：宿主提供 agentPresets 时必须 resolve 并在 setup 中 m
   assert.equal(mounted.length, 1)
   assert.equal(mounted[0].agentCtx, fakeAgentCtx)
   assert.equal(mounted[0].presetId, 'default-coding-preset')
+  assert.equal(approvalCalls.length, 1)
+  assert.equal(approvalCalls[0].agent, fakeAgent)
+  assert.equal(approvalCalls[0].policy, 'never')
 })
