@@ -156,13 +156,20 @@ test('#1 #7 #10 #11 capabilities / wait_result_ms / CORS / 禁非 SSE 查询串 
   }
 })
 
-test('执行器：宿主提供 agentPresets 与 approval 时必须 mount 预设并将审批设为 never 防卡死', async () => {
+test('执行器：宿主提供 agentPresets 与 approval 时必须 mount 预设、审批设为 never 并自动拦截 ask_user_question', async () => {
   const mounted = []
   const approvalCalls = []
+  const questionHandlers = []
   let capturedCreateOpts = null
-  const fakeAgentCtx = { kind: 'fake-agent-ctx' }
+  let capturedPromptText = ''
+  const fakeAgentCtx = {
+    kind: 'fake-agent-ctx',
+    on(event, fn) {
+      if (event === 'user-questions/request') questionHandlers.push(fn)
+    },
+  }
   const fakeAgent = {
-    async followup() {},
+    async followup(msg) { capturedPromptText = msg?.content?.[0]?.text ?? '' },
     async whenIdle() {},
     cancel() {},
   }
@@ -224,4 +231,10 @@ test('执行器：宿主提供 agentPresets 与 approval 时必须 mount 预设�
   assert.equal(approvalCalls.length, 1)
   assert.equal(approvalCalls[0].agent, fakeAgent)
   assert.equal(approvalCalls[0].policy, 'never')
+  assert.match(capturedPromptText, /无人值守/)
+  assert.equal(questionHandlers.length, 1)
+  const autoReply = await questionHandlers[0]({ questions: [{ id: 'q1', question: '选方案 A 还是 B？' }] })
+  assert.equal(autoReply.answers.length, 1)
+  assert.equal(autoReply.answers[0].id, 'q1')
+  assert.match(autoReply.answers[0].custom, /无人值守/)
 })

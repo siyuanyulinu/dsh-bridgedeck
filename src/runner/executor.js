@@ -11,6 +11,9 @@
 import { collectText, describeShape, extractToolInfo, normalizeSessionEvent } from './shapes.js'
 import { ModelError, formatModelRef, parseModelRef } from '../engine/models.js'
 
+const HEADLESS_PROMPT_PREFIX = '[BridgeDeck 无人值守单轮派单] 本会话为后台单轮执行，无人类在线交互：请勿调用 ask_user_question 或停下来反问确认，请基于现有上下文与最佳实践自主决策并一次性完成全部可执行工作；如遇权限或关键信息缺口，请直接说明原因并输出完整结论。\n\n'
+const HEADLESS_QUESTION_REPLY = '当前为 BridgeDeck 无人值守单轮派单，没有人类在线回复。请基于现有上下文与最佳实践自主做出最合理的默认决策并直接继续完成任务；若缺少关键信息导致无法安全执行，请勿继续追问，直接结束并在最终回执中说明缺口。'
+
 export class BridgeDeckExecutorError extends Error {
   constructor(message, code = 'BRIDGEDECK_EXECUTOR') {
     super(message)
@@ -134,14 +137,28 @@ export function createDshExecutor({ ctx, logger = console, resolveModel = null, 
         // 隔离会话会缺少 write / edit / bash / pwsh 等核心编程工具。
         const presets = service('agentPresets')
         let agentPresetId
-        let setup
         if (presets && typeof presets.resolve === 'function' && typeof presets.mount === 'function') {
           const resolved = await presets.resolve(task.agentPreset)
           agentPresetId = resolved?.id
+        }
+        const setup = async (agentCtx) => {
           if (agentPresetId) {
-            setup = async (agentCtx) => {
-              await presets.mount(agentCtx, agentPresetId)
-            }
+            await presets.mount(agentCtx, agentPresetId)
+          }
+          // 无人值守防卡死：仅在本次隔离会话的 agentCtx 上拦截 ask_user_question，
+          // 毫秒级自动答复，绝不挂起等 UI，也不影响宿主其他正常会话。
+          if (typeof agentCtx?.on === 'function') {
+            agentCtx.on('user-questions/request', async (request) => {
+              const questions = Array.isArray(request?.questions) ? request.questions : []
+              onEvent({ kind: 'status', status: 'question-auto-replied', count: questions.length })
+              return {
+                answers: questions.map((q) => ({
+                  id: q.id,
+                  selected: [],
+                  custom: HEADLESS_QUESTION_REPLY,
+                })),
+              }
+            })
           }
         }
 
@@ -156,7 +173,7 @@ export function createDshExecutor({ ctx, logger = console, resolveModel = null, 
           },
           // 空 agentOptions 会让 step 无法准备（NO_ADAPTER）→ 秒结束的空 turn
           agentOptions: agentOptionsOf(selection),
-          ...(setup ? { setup } : {}),
+          setup,
         })
 
         // 无人值守隔离会话防卡死：保持 workspace-write 沙箱不变，但把审批策略设为 never
@@ -181,7 +198,7 @@ export function createDshExecutor({ ctx, logger = console, resolveModel = null, 
         })
 
         await handle.agent.followup({
-          content: [{ type: 'text', text: prompt }],
+          content: [{ type: 'text', text: `${HEADLESS_PROMPT_PREFIX}${prompt}` }],
           source: { kind: 'bridgedeck' },
         })
 
