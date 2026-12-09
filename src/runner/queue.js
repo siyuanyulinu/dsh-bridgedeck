@@ -266,11 +266,11 @@ export function createRunner({
       if (!task) { finished = true; resolve({ task: null, timedOut: false }); return }
       if (isTerminal(task)) { finished = true; resolve({ task: view(task), timedOut: false }); return }
       unsubscribe = subscribe(id, (payload) => { if (payload.kind === 'done') finish(false) })
-      // 兜底轮询：即使 done 事件丢失也一定能收口
+      // 兜底轮询：正常由 subscribe 零延迟触发，轮询仅防订阅丢失
       poll = setInterval(() => {
         const current = store.getTask(id)
         if (!current || isTerminal(current)) finish(false)
-      }, 100)
+      }, 750)
       if (typeof poll.unref === 'function') poll.unref()
       timer = setTimeout(() => finish(true), timeoutMs)
       if (typeof timer.unref === 'function') timer.unref()
@@ -311,8 +311,25 @@ export function createRunner({
     } catch { /* 存储已不可用 */ }
   }
 
+  /** 启动时收口上次异常退出/热重载遗留的 queued/running 孤儿任务，避免状态永远卡在 running。 */
+  function recoverOrphans(reason = '插件重启，任务中断') {
+    let count = 0
+    const endedAt = nowIso(clock)
+    try {
+      for (const task of store.listTasks({ limit: 1000 })) {
+        if (isTerminal(task)) continue
+        try {
+          store.updateTask(task.id, { status: 'failed', endedAt, error: truncate(reason, 2000) })
+          record(task.id, { kind: 'done', status: 'failed', error: reason, markdown: null, json: null })
+          count += 1
+        } catch { /* 单条失败不影响其它 */ }
+      }
+    } catch { /* 忽略 */ }
+    return count
+  }
+
   return {
-    dispatch, cancel, status, list, search, events, subscribe, waitFor, waitResult, close,
+    dispatch, cancel, status, list, search, events, subscribe, waitFor, waitResult, recoverOrphans, close,
     get stats() { return { queued: waiting.length, running: active.size, maxConcurrent } },
   }
 }

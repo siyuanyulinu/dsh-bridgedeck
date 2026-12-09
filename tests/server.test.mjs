@@ -35,15 +35,23 @@ const post = (p, body, headers = {}) =>
   fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth(), ...headers }, body: JSON.stringify(body ?? {}) })
 const get = (p, headers = auth()) => fetch(`${base}${p}`, { headers })
 
-test('GET /health 免鉴权，并报出真实端口与数据目录', async () => {
+test('GET /health 免鉴权且最小暴露（不泄露本机目录）；GET /api/capabilities 鉴权后返回边界', async () => {
   const res = await fetch(`${base}/health`)
   assert.equal(res.status, 200)
   const body = await res.json()
   assert.equal(body.ok, true)
   assert.equal(body.name, 'dsh-bridgedeck')
   assert.equal(body.port, rt.api.address.port)
-  assert.equal(body.dataDir, path.join(root, 'data'))
+  assert.equal(body.dataDir, undefined)
+  assert.equal(body.sandboxDir, undefined)
   assert.equal(body.stats.running, 0)
+
+  assert.equal((await fetch(`${base}/api/capabilities`)).status, 401)
+  const capRes = await get('/api/capabilities')
+  assert.equal(capRes.status, 200)
+  const cap = await capRes.json()
+  assert.equal(cap.sandboxDir, path.join(root, 'data', 'sandbox'))
+  assert.deepEqual(cap.targetCwdAllowlist, [])
 })
 
 test('除 /health 外都要求 Bearer token', async () => {

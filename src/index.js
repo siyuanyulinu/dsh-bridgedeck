@@ -27,7 +27,9 @@ export function apply(ctx, config = {}) {
       active = createRuntime({ ctx, config, logger })
       runtime = active
       active.start().catch((error) => {
-        logger.error(`启动失败：${error?.message ?? error}`)
+        logger.error(`启动失败（已回滚）：${error?.message ?? error}`)
+        if (runtime === active) runtime = null
+        active.stop().catch(() => {})
       })
     } catch (error) {
       // 配置错误 / 端口保留 / 目录不可写：插件保持惰性，不影响 DSH 与其他插件

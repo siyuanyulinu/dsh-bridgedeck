@@ -173,11 +173,10 @@ export function createDshExecutor({ ctx, logger = console, resolveModel = null, 
           onEvent({ kind: 'status', status: 'model-error', error: String(error.message ?? error) })
         }
         throw error
-      }).finally(() => {
+      }).finally(async () => {
         routes.delete(sessionId)
         try {
-          const disposing = handle?.dispose?.()
-          if (disposing && typeof disposing.catch === 'function') disposing.catch(() => {})
+          await handle?.dispose?.()
         } catch { /* 会话已释放 */ }
       })
 

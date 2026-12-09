@@ -134,10 +134,18 @@ test('检索：命中派单正文', async () => {
   assert.ok(body.tasks.length >= 3)
 })
 
-test('设置：写入 settings.json 并回显「下次启动生效」', async () => {
+test('设置：敏感配置需 confirmNonce 确认，写入 settings.json 并回显「下次启动生效」', async () => {
   const dir = path.join(root, 'moved-data')
-  const { status, body } = await post('/bridgedeck/api/config', {
+  const blocked = await post('/bridgedeck/api/config', {
     targetCwdAllowlist: [root], dataDir: dir,
+  })
+  assert.equal(blocked.status, 403)
+  assert.equal(blocked.body.error.code, 'BRIDGEDECK_CONFIRM_REQUIRED')
+
+  const cfgRes = await get('/bridgedeck/api/config')
+  assert.ok(cfgRes.body.confirmNonce)
+  const { status, body } = await post('/bridgedeck/api/config/sensitive', {
+    targetCwdAllowlist: [root], dataDir: dir, confirmNonce: cfgRes.body.confirmNonce,
   })
   assert.equal(status, 200)
   assert.equal(body.appliedAt, 'next-start')

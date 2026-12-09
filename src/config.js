@@ -33,14 +33,10 @@ export const DEFAULT_CONFIG = Object.freeze({
   defaultModel: '',
 })
 
-/** 已知会撞车的端口：本机已装插件 + 常见服务。配成这些值直接拒绝启动。 */
+/** 已知会与官方/同生态 DSH 插件直接冲突的保留端口。配成这些值直接拒绝启动。 */
 export const RESERVED_PORTS = Object.freeze({
   51630: 'dsh-as-mcp-server 默认端口',
-  51631: 'dsh-as-mcp-server 文档旧值/用户自定义',
-  50551: '本机已占用服务',
-  51608: '本机已占用服务',
-  51615: '本机已占用服务',
-  62428: '本机已占用服务',
+  51631: 'dsh-as-mcp-server 旧文档端口',
 })
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1'])
@@ -222,6 +218,15 @@ export function resolveRuntimeConfig(raw = {}, ctxEnv = {}) {
   return ensureRuntimeDirs(cfg)
 }
 
+/** 尽量解析符号链接/junction 的真实路径；目录尚未创建或解析失败时回退到字面绝对路径。 */
+export function tryRealpath(target) {
+  try {
+    return fs.realpathSync(target)
+  } catch {
+    return path.resolve(target)
+  }
+}
+
 /** child 是否在 base 之内（含 base 自身）。 */
 export function isInsidePath(base, child) {
   const rel = path.relative(base, child)
@@ -231,6 +236,8 @@ export function isInsidePath(base, child) {
 /**
  * target_cwd 的唯一校验入口：
  *   不传 → 受管沙箱目录；传了 → 必须在沙箱内或配置白名单内，且目录真实存在。
+ * 校验时会同时按真实路径（realpathSync）判定，防止 junction/symlink 绕过白名单，
+ * 也兼容把外部工程 junction 到白名单目录内的用法。
  * 白名单为空时**不允许**在沙箱之外执行（安全默认）。
  */
 export function createCwdResolver(cfg) {
@@ -242,22 +249,24 @@ export function createCwdResolver(cfg) {
     if (!abs) {
       return { error: `target_cwd 必须是绝对路径：${requested}`, code: 'BRIDGEDECK_CWD_INVALID' }
     }
-    const inSandbox = isInsidePath(cfg.sandboxDir, abs)
-    const inAllowlist = cfg.targetCwdAllowlist.some((base) => isInsidePath(base, abs))
+    const realAbs = tryRealpath(abs)
+    const realSandbox = tryRealpath(cfg.sandboxDir)
+    const inSandbox = isInsidePath(realSandbox, realAbs)
+    const inAllowlist = cfg.targetCwdAllowlist.some((base) => isInsidePath(tryRealpath(base), realAbs))
     if (!inSandbox && !inAllowlist) {
       return {
-        error: `target_cwd 不在受管沙箱或白名单内：${abs}。如需在外部工程目录执行，请把该目录加进配置项 targetCwdAllowlist。`,
+        error: `target_cwd 不在受管沙箱或白名单内：${abs}（真实路径 ${realAbs}）。如需在外部工程目录执行，请把该目录加进配置项 targetCwdAllowlist。`,
         code: 'BRIDGEDECK_CWD_DENIED',
       }
     }
     try {
-      if (!fs.statSync(abs).isDirectory()) {
+      if (!fs.statSync(realAbs).isDirectory()) {
         return { error: `target_cwd 不是目录：${abs}`, code: 'BRIDGEDECK_CWD_INVALID' }
       }
     } catch {
       return { error: `target_cwd 不存在：${abs}`, code: 'BRIDGEDECK_CWD_NOT_FOUND' }
     }
-    return { cwd: abs }
+    return { cwd: realAbs }
   }
 }
 

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { truncate } from '../util.js'
+import { VERSION } from '../version.js'
 
 const require = createRequire(import.meta.url)
 const SELF_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -75,17 +76,31 @@ async function loadZod(sdkDir) {
 
 const TOOLS = [
   {
+    name: 'bridgedeck_capabilities',
+    title: '查询 BridgeDeck 能力与白名单边界',
+    description: '返回本机 BridgeDeck 的真实运行能力：受管沙箱目录（sandboxDir）、允许派单的目录白名单（targetCwdAllowlist）、是否挂载 DSH agent driver、当前默认模型、并发与超时上限。首次派单前或遇到 BRIDGEDECK_CWD_DENIED 时应先调用本工具确认边界。',
+    build: () => ({}),
+  },
+  {
     name: 'bridgedeck_dispatch',
     title: '派单给 DSH 隔离会话',
-    description: '把一个任务派给 DeepSeek Harness 的隔离会话执行。返回 task_id 后可轮询 status / 拉 stream / wait_result。',
+    description: [
+      '把一个完整任务派给 DeepSeek Harness（DSH）的隔离会话执行。注意：本插件是任务派单通道，不是直接读写本地文件的工具。',
+      '【重要边界】',
+      '1) 可写范围即 target_cwd：子会话的沙箱根就是本次传入的 target_cwd（不传则落在受管沙箱 sandboxDir），子会话无法写入该目录树以外的文件；白名单（targetCwdAllowlist）只决定允许落到哪个目录，不会扩大单次派单的可写范围。跨目录改动必须拆成多次派单。',
+      '2) 单轮即止（one turn）：一次派单只执行一个 turn，中途不能追问或纠偏，请一次性给足目标、上下文、约束与验收标准。',
+      '3) 禁止混用桌面自动化：派单后切勿用 computer-use / 点屏幕打字补刀，否则两套写入路径叠加且不可追溯。若返回 BRIDGEDECK_CWD_DENIED，请先调 bridgedeck_capabilities 查看白名单，或请用户在 DSH「设置 → BridgeDeck」放行目录。',
+    ].join(' '),
     build: (z) => ({
-      prompt: z.string().describe('要交给 DSH 执行的任务正文（中文或英文均可）'),
+      prompt: z.string().describe('要交给 DSH 执行的完整任务正文（单轮即止，请一次给足上下文与验收要求）'),
       title: z.string().optional().describe('任务短标题，缺省取正文前 60 字'),
-      target_cwd: z.string().optional().describe('可选：在哪个绝对路径下执行。仅当它位于受管沙箱或配置白名单内才放行；不传则跑沙箱目录。'),
+      target_cwd: z.string().optional().describe('可选：绝对路径。子会话的可写沙箱根即为此目录（写不了该目录树以外）；仅当真实路径位于受管沙箱或 targetCwdAllowlist 内才放行，不传则落在沙箱目录。跨目录改动请拆成多次派单。'),
       project: z.string().optional().describe('可选：项目名，门禁与指标演化按项目分组'),
       parent_task_id: z.string().optional().describe('可选：父任务 id，血缘图里的显式父边'),
       model: z.string().optional().describe('可选：本次派单用的模型，形如 provider/model。不传则用插件 defaultModel，再不然用 DSH 部署默认模型。'),
-      wait_ms: z.number().int().min(0).max(600000).optional().describe('可选：派单后顺带等待结果的毫秒数，0 表示立即返回'),
+      wait_result_ms: z.number().int().min(0).max(600000).optional().describe('可选：派单后阻塞等待任务终态结果的毫秒数（走 waitResult），0 或省略表示不等待终态'),
+      first_event_ms: z.number().int().min(0).max(60000).optional().describe('可选：派单后等待首个事件的毫秒数（通常在 queued/running 时即返回，不代表任务结束）'),
+      wait_ms: z.number().int().min(0).max(600000).optional().describe('兼容参数（等同 first_event_ms，仅等首个事件而非终态）；如需等待终态结果请改用 wait_result_ms 或 bridgedeck_wait_result'),
     }),
   },
   {
@@ -171,7 +186,7 @@ const TOOLS = [
   },
 ]
 
-export function createMcpHandler({ runner, cfg, queries, logger = console } = {}) {
+export function createMcpHandler({ runner, cfg, queries, getCapabilities = null, version = VERSION, logger = console } = {}) {
   const transports = new Set()
 
   async function handle(req, res, body) {
@@ -201,10 +216,10 @@ export function createMcpHandler({ runner, cfg, queries, logger = console } = {}
   }
 
   function buildServer(sdk, runnerRef, queriesRef) {
-    const server = new sdk.McpServer({ name: 'dsh-bridgedeck', version: '0.1.0' }, { capabilities: { tools: {} } })
+    const server = new sdk.McpServer({ name: 'dsh-bridgedeck', version }, { capabilities: { tools: {} } })
     for (const tool of TOOLS) {
       const schema = tool.build(sdk.z)
-      const handler = (args) => runTool(tool.name, args, runnerRef, queriesRef)
+      const handler = (args) => runTool(tool.name, args, runnerRef, queriesRef, { cfg, getCapabilities, version })
       if (typeof server.registerTool === 'function') {
         server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: schema }, handler)
       } else {
@@ -229,8 +244,8 @@ export function createMcpHandler({ runner, cfg, queries, logger = console } = {}
   }
 }
 
-/** 10 个工具的共用实现（MCP 与 REST/UI 语义一致，便于对照验收）。 */
-async function runTool(name, args = {}, runner, queries = null) {
+/** 11 个工具的共用实现（MCP 与 REST/UI 语义一致，便于对照验收）。 */
+export async function runTool(name, args = {}, runner, queries = null, extra = {}) {
   const ok = (payload) => ({ content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] })
   const bad = (code, message) => ({
     isError: true,
@@ -243,6 +258,27 @@ async function runTool(name, args = {}, runner, queries = null) {
   const needQueries = () => (queries ? null : bad('BRIDGEDECK_NO_ENGINE', '只读查询未装配（缺少 queries）'))
 
   switch (name) {
+    case 'bridgedeck_capabilities': {
+      if (typeof extra.getCapabilities === 'function') {
+        return ok(await extra.getCapabilities())
+      }
+      const cfg = extra.cfg ?? {}
+      return ok({
+        version: extra.version ?? VERSION,
+        sandboxDir: cfg.sandboxDir ?? null,
+        targetCwdAllowlist: cfg.targetCwdAllowlist ?? [],
+        defaultModel: cfg.defaultModel || null,
+        maxConcurrent: cfg.maxConcurrent ?? null,
+        taskTimeoutMs: cfg.taskTimeoutMs ?? null,
+        engines: runner?.engineInfo ?? null,
+        constraints: {
+          singleTurnPerDispatch: true,
+          writableRootIsTargetCwd: true,
+          crossDirRequiresSeparateDispatches: true,
+        },
+      })
+    }
+
     case 'bridgedeck_dispatch': {
       if (!args.prompt || !String(args.prompt).trim()) return bad('BRIDGEDECK_BAD_INPUT', 'prompt 不能为空')
       let task
@@ -259,9 +295,22 @@ async function runTool(name, args = {}, runner, queries = null) {
       } catch (error) {
         return bad(error?.code ?? 'BRIDGEDECK_DISPATCH_FAILED', String(error?.message ?? error))
       }
-      if (args.wait_ms && args.wait_ms > 0) {
-        const waited = await runner.waitFor(task.taskId, { since: 0, timeoutMs: args.wait_ms })
-        return ok({ task: task, ...waited })
+      if (args.wait_result_ms && args.wait_result_ms > 0) {
+        const out = await runner.waitResult(task.taskId, { timeoutMs: args.wait_result_ms })
+        const finalTask = out.task ?? task
+        return ok({
+          task: finalTask,
+          finished: ['succeeded', 'failed', 'cancelled', 'timeout'].includes(finalTask.status),
+          timedOut: out.timedOut,
+          markdown: finalTask.resultMarkdown ?? null,
+          json: finalTask.resultJson ?? null,
+          error: finalTask.error ?? null,
+        })
+      }
+      const firstEventMs = args.first_event_ms ?? args.wait_ms ?? 0
+      if (firstEventMs > 0) {
+        const waited = await runner.waitFor(task.taskId, { since: 0, timeoutMs: firstEventMs })
+        return ok({ task: waited.task ?? task, ...waited })
       }
       return ok({ task })
     }

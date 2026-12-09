@@ -942,8 +942,6 @@ window.__ModuleLoader__.load({
         try {
           await api.request('config', {
             body: {
-              dataDir: cfgApi.data?.dataDir ?? '',
-              targetCwdAllowlist: cfgApi.data?.targetCwdAllowlist ?? [],
               defaultModel: nextModel,
             },
           })
@@ -1058,15 +1056,21 @@ window.__ModuleLoader__.load({
         setDefaultModel(cfg.data.defaultModel ?? '')
       }, [cfg.data])
       const save = async () => {
+        if (!cfg.data) {
+          setSaid('配置尚未加载完成，请稍候再保存')
+          return
+        }
         try {
-          await api.request('config', {
+          await api.request('config/sensitive', {
             body: {
               dataDir,
               defaultModel,
               targetCwdAllowlist: String(allowlist ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+              confirmNonce: cfg.data.confirmNonce,
             },
           })
           setSaid('已保存，下次启动插件时生效')
+          cfg.refresh()
         } catch (error) {
           setSaid(`保存失败：${error.message ?? error}`)
         }

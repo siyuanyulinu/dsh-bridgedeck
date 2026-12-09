@@ -10,8 +10,9 @@ import { createApiServer } from './server/http.js'
 import { createQueries } from './engine/queries.js'
 import { listHostModels, resolveModelSelection } from './engine/models.js'
 import { createUiRouter } from './server/ui-router.js'
+import { VERSION } from './version.js'
 
-export const VERSION = '0.2.0'
+export { VERSION }
 
 /**
  * @param {object} options
@@ -60,6 +61,10 @@ export function createRuntime({
     logger,
   })
   runner.engineInfo = { store: store.engine, fts: Boolean(store.fts), executor: exec.kind ?? 'dsh' }
+  const recovered = runner.recoverOrphans?.() ?? 0
+  if (recovered > 0) {
+    logger.warn?.(`[dsh-bridgedeck] 启动收口：发现 ${recovered} 条上次遗留的 queued/running 孤儿任务，已标记为 failed`)
+  }
 
   const queries = createQueries({
     store,
@@ -67,29 +72,63 @@ export function createRuntime({
     listModels: () => listHostModels({ llm: modelHost.llm, defaults: modelHost.defaults }),
     resolveModel,
   })
-  const api = createApiServer({ runner, cfg, logger, version, queries })
+  const getCapabilities = async () => {
+    const models = await queries.listModels()
+    const hasAgents = Boolean(hostService('agents'))
+    return {
+      version,
+      ready: started,
+      sandboxDir: cfg.sandboxDir,
+      targetCwdAllowlist: cfg.targetCwdAllowlist,
+      hasAgentDriver: exec.kind !== 'dsh' || hasAgents,
+      defaultModel: cfg.defaultModel || models?.defaultRef || null,
+      configuredDefaultModel: cfg.defaultModel || '',
+      hostDefaultModel: models?.defaultRef || null,
+      maxConcurrent: cfg.maxConcurrent,
+      taskTimeoutMs: cfg.taskTimeoutMs,
+      engines: runner.engineInfo,
+      constraints: {
+        singleTurnPerDispatch: true,
+        writableRootIsTargetCwd: true,
+        crossDirRequiresSeparateDispatches: true,
+      },
+    }
+  }
+  const api = createApiServer({ runner, cfg, logger, version, queries, getCapabilities })
   const uiRouter = createUiRouter({ queries, runner, cfg, version, logger })
   let started = false
+  let starting = false
   let workspace = null
 
   async function start() {
     if (started) return { cfg, port: api.address?.port }
-    started = true
-    workspace = await ensureWorkspace(ctx, cfg, logger)
-    const { port } = await api.listen()
-    logger.info?.(
-      `[dsh-bridgedeck] 就绪 http://${cfg.host}:${port}（数据目录 ${cfg.dataDir}；沙箱 ${cfg.sandboxDir}；`
-      + `存储 ${store.engine}${store.fts ? '+fts5' : ''}；MCP ${(await api.mcpAvailable()) ? '可用' : '不可用（走 /api 降级）'}）`,
-    )
-    if (cfg.tokenGenerated) {
-      logger.info?.(`[dsh-bridgedeck] 首次启动已生成访问 token，保存在 ${cfg.tokenFile}（Bearer 鉴权已开启）`)
+    if (starting) throw new Error('BridgeDeck 正在启动中，请稍候')
+    starting = true
+    try {
+      const { port } = await api.listen()
+      workspace = await ensureWorkspace(ctx, cfg, logger)
+      started = true
+      logger.info?.(
+        `[dsh-bridgedeck] 就绪 http://${cfg.host}:${port}（数据目录 ${cfg.dataDir}；沙箱 ${cfg.sandboxDir}；`
+        + `存储 ${store.engine}${store.fts ? '+fts5' : ''}；MCP ${(await api.mcpAvailable()) ? '可用' : '不可用（走 /api 降级）'}）`,
+      )
+      if (cfg.tokenGenerated) {
+        logger.info?.(`[dsh-bridgedeck] 首次启动已生成访问 token，保存在 ${cfg.tokenFile}（Bearer 鉴权已开启）`)
+      }
+      return { cfg, port }
+    } catch (error) {
+      started = false
+      workspace = null
+      try { await api.close() } catch { /* 忽略 */ }
+      throw error
+    } finally {
+      starting = false
     }
-    return { cfg, port }
   }
 
   async function stop() {
-    if (!started) return
     started = false
+    starting = false
     try { await api.close() } catch (error) { logger.warn?.(`[dsh-bridgedeck] 关闭服务失败：${error?.message ?? error}`) }
     try { runner.close() } catch { /* 忽略 */ }
     try { exec.dispose?.() } catch { /* 忽略 */ }
@@ -104,6 +143,8 @@ export function createRuntime({
     api,
     queries,
     uiRouter,
+    getCapabilities,
+    get ready() { return started },
     get workspace() { return workspace },
     start,
     stop,

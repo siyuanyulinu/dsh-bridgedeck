@@ -3,14 +3,15 @@
 import http from 'node:http'
 import { URL } from 'node:url'
 import { safeEqual, truncate } from '../util.js'
+import { VERSION } from '../version.js'
 import { createMcpHandler } from './mcp.js'
 
 const MAX_BODY_BYTES = 1 << 20 // 1 MiB
 const SERVICE = 'dsh-bridgedeck'
 
-export function createApiServer({ runner, cfg, queries = null, version = '0.1.0', logger = console } = {}) {
+export function createApiServer({ runner, cfg, queries = null, getCapabilities = null, version = VERSION, logger = console } = {}) {
   const startedAt = Date.now()
-  const mcp = createMcpHandler({ runner, cfg, queries, logger })
+  const mcp = createMcpHandler({ runner, cfg, queries, getCapabilities, version, logger })
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -48,23 +49,37 @@ export function createApiServer({ runner, cfg, queries = null, version = '0.1.0'
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
         port: server.address()?.port ?? cfg.port,
         host: cfg.host,
-        dataDir: cfg.dataDir,
-        sandboxDir: cfg.sandboxDir,
         engines: runner.engineInfo ?? null,
         stats: runner.stats,
       })
     }
 
     if (pathname.startsWith('/mcp')) {
-      if (!authorized(req, url)) return sendJson(res, 401, unauthorizedBody())
+      if (!authorized(req, url, { allowQueryToken: false })) return sendJson(res, 401, unauthorizedBody())
       const body = method === 'POST' ? await readJsonBody(req) : undefined
       return mcp.handle(req, res, body)
     }
 
     if (!pathname.startsWith('/api/')) return sendJson(res, 404, { error: { code: 'BRIDGEDECK_NOT_FOUND', message: `未知路径 ${pathname}` } })
-    if (!authorized(req, url)) return sendJson(res, 401, unauthorizedBody())
+    const isSseEndpoint = method === 'GET' && /^\/api\/events\/[^/]+$/.test(pathname)
+    if (!authorized(req, url, { allowQueryToken: isSseEndpoint })) return sendJson(res, 401, unauthorizedBody())
 
     const body = ['POST', 'PUT', 'PATCH'].includes(method) ? await readJsonBody(req) : null
+
+    if (pathname === '/api/capabilities' && method === 'GET') {
+      const cap = typeof getCapabilities === 'function'
+        ? await getCapabilities()
+        : {
+          version,
+          sandboxDir: cfg.sandboxDir,
+          targetCwdAllowlist: cfg.targetCwdAllowlist,
+          defaultModel: cfg.defaultModel || null,
+          maxConcurrent: cfg.maxConcurrent,
+          taskTimeoutMs: cfg.taskTimeoutMs,
+          engines: runner.engineInfo ?? null,
+        }
+      return sendJson(res, 200, cap)
+    }
 
     if (pathname === '/api/dispatch' && method === 'POST') {
       try {
@@ -216,12 +231,16 @@ export function createApiServer({ runner, cfg, queries = null, version = '0.1.0'
     res.on('close', cleanup)
   }
 
-  function authorized(req, url) {
+  function authorized(req, url, { allowQueryToken = false } = {}) {
     if (!cfg.token) return true
     const header = String(req.headers.authorization ?? '')
     const bearer = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
-    const fromQuery = url.searchParams.get('token') ?? ''
-    return safeEqual(bearer || fromQuery, cfg.token)
+    if (bearer) return safeEqual(bearer, cfg.token)
+    if (allowQueryToken) {
+      const fromQuery = url.searchParams.get('token') ?? ''
+      if (fromQuery) return safeEqual(fromQuery, cfg.token)
+    }
+    return false
   }
 
   return {
@@ -305,12 +324,19 @@ export function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body)
 }
 
+const LOCAL_ORIGIN_RE = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|dsh-app:\/\/app)$/i
+
 function allowedHeaders(req) {
-  return {
-    'Access-Control-Allow-Origin': String(req.headers.origin ?? 'http://127.0.0.1'),
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : ''
+  const headers = {
     'Access-Control-Allow-Headers': 'authorization, content-type, mcp-session-id, mcp-protocol-version, last-event-id',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   }
+  if (origin === 'null' || LOCAL_ORIGIN_RE.test(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin
+    headers.Vary = 'Origin'
+  }
+  return headers
 }
 
 function unauthorizedBody() {

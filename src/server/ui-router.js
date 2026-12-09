@@ -5,16 +5,43 @@
 // 51688 留给外部 MCP/HTTP 客户端，那边有独立 Bearer token。
 //
 // 安全：这里只做 GET 查询与 POST 规则/设置（用户主动操作）；不提供派单与取消，
-// 避免页面被第三方脚本借道驱动 agent。
+// 避免页面被第三方脚本借道驱动 agent。修改敏感项（白名单 / dataDir）需携带由
+// GET /bridgedeck/api/config 签发的一次性 confirmNonce，且始终采用读取旧配置深合并 + 校验预演。
+import crypto from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
+import { resolveConfig } from '../config.js'
 import { normalizeDefaultModel } from '../engine/models.js'
+import { VERSION } from '../version.js'
 
 const MAX_BODY = 256 * 1024
+const NONCE_TTL_MS = 5 * 60 * 1000
 
-export function createUiRouter({ queries, runner, cfg, version = '0.2.0', logger = console } = {}) {
+export function createUiRouter({ queries, runner, cfg, version = VERSION, logger = console } = {}) {
   const routes = []
   const on = (method, pattern, handler) => routes.push({ method, pattern, handler })
+  const nonces = new Map()
+
+  const issueNonce = () => {
+    const now = Date.now()
+    for (const [key, exp] of nonces) if (exp <= now) nonces.delete(key)
+    while (nonces.size >= 32) {
+      const oldest = nonces.keys().next().value
+      if (!oldest) break
+      nonces.delete(oldest)
+    }
+    const token = crypto.randomBytes(16).toString('hex')
+    nonces.set(token, now + NONCE_TTL_MS)
+    return token
+  }
+
+  const consumeNonce = (token) => {
+    if (typeof token !== 'string' || !token.trim()) return false
+    const exp = nonces.get(token)
+    if (!exp) return false
+    nonces.delete(token)
+    return exp > Date.now()
+  }
 
   on('GET', /^\/bridgedeck\/api\/health$/, () => ({
     ok: true, version, dataDir: cfg.dataDir, sandboxDir: cfg.sandboxDir,
@@ -87,9 +114,23 @@ export function createUiRouter({ queries, runner, cfg, version = '0.2.0', logger
     defaultModel: cfg.defaultModel,
     port: cfg.port,
     host: cfg.host,
+    confirmNonce: issueNonce(),
     note: '在这里改动会在下次启动插件时生效（写入 <dataDir>/settings.json）。',
   }))
-  on('POST', /^\/bridgedeck\/api\/config$/, async (_m, _url, body) => saveSettings(cfg, body ?? {}))
+  const handleConfigWrite = async (_m, _url, body) => {
+    const payload = body ?? {}
+    const touchesSensitive = Object.prototype.hasOwnProperty.call(payload, 'targetCwdAllowlist')
+      || Object.prototype.hasOwnProperty.call(payload, 'dataDir')
+    if (touchesSensitive && !consumeNonce(payload.confirmNonce)) {
+      throw Object.assign(
+        new Error('修改数据目录或派单白名单需要有效的确认令牌（confirmNonce），请刷新设置页后重试。'),
+        { status: 403, code: 'BRIDGEDECK_CONFIRM_REQUIRED' },
+      )
+    }
+    return saveSettings(cfg, payload)
+  }
+  on('POST', /^\/bridgedeck\/api\/config$/, handleConfigWrite)
+  on('POST', /^\/bridgedeck\/api\/config\/sensitive$/, handleConfigWrite)
 
   return async function handler(req, res) {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -155,28 +196,65 @@ function badInput(message) {
   return Object.assign(new Error(message), { status: 400, code: 'BRIDGEDECK_BAD_INPUT' })
 }
 
-/** 设置落盘：写 <dataDir>/settings.json；dataDir 变动时同时写进新目录，保证下次能找到。 */
-export async function saveSettings(cfg, body) {
-  const next = {}
-  if (Array.isArray(body.targetCwdAllowlist)) {
-    next.targetCwdAllowlist = body.targetCwdAllowlist
+/** 设置落盘：读取旧 settings.json 深合并 → resolveConfig 预演校验 → 写回；不会误清未传入字段。 */
+export async function saveSettings(cfg, body = {}) {
+  const settingsFile = path.join(cfg.dataDir, 'settings.json')
+  let existing = {}
+  try {
+    const raw = JSON.parse(await fsp.readFile(settingsFile, 'utf8'))
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) existing = raw
+  } catch { /* 首次写入 */ }
+
+  const merged = {}
+  if (typeof existing.dataDir === 'string' && existing.dataDir.trim()) merged.dataDir = existing.dataDir.trim()
+  if (Array.isArray(existing.targetCwdAllowlist)) merged.targetCwdAllowlist = existing.targetCwdAllowlist
+  if (typeof existing.defaultModel === 'string') merged.defaultModel = existing.defaultModel
+
+  if (Object.prototype.hasOwnProperty.call(body, 'targetCwdAllowlist')) {
+    if (!Array.isArray(body.targetCwdAllowlist)) {
+      throw badInput('targetCwdAllowlist 必须是字符串数组')
+    }
+    merged.targetCwdAllowlist = body.targetCwdAllowlist
       .filter((item) => typeof item === 'string' && item.trim())
       .map((item) => item.trim())
   }
-  if (typeof body.dataDir === 'string' && body.dataDir.trim()) next.dataDir = body.dataDir.trim()
-  if (typeof body.defaultModel === 'string') {
+  if (Object.prototype.hasOwnProperty.call(body, 'dataDir')) {
+    const dir = typeof body.dataDir === 'string' ? body.dataDir.trim() : ''
+    if (dir) merged.dataDir = dir
+    else delete merged.dataDir
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'defaultModel')) {
+    if (typeof body.defaultModel !== 'string') {
+      throw badInput('defaultModel 必须是字符串')
+    }
     try {
-      next.defaultModel = normalizeDefaultModel(body.defaultModel)
+      merged.defaultModel = normalizeDefaultModel(body.defaultModel)
     } catch (error) {
       throw Object.assign(new Error(String(error?.message ?? error)), { status: 400, code: 'BRIDGEDECK_MODEL_INVALID' })
     }
   }
-  const content = `${JSON.stringify({ ...next, updatedAt: new Date().toISOString() }, null, 2)}\n`
-  const targets = [path.join(cfg.dataDir, 'settings.json')]
-  if (next.dataDir) targets.push(path.join(next.dataDir, 'settings.json'))
+
+  // 落盘前做一次 resolveConfig 预演，非法配置直接拒绝写盘（例如白名单里有相对路径）
+  try {
+    resolveConfig({
+      host: cfg.host ?? '127.0.0.1',
+      port: cfg.port ?? 51688,
+      dataDir: merged.dataDir ?? cfg.dataDir,
+      targetCwdAllowlist: merged.targetCwdAllowlist ?? cfg.targetCwdAllowlist ?? [],
+      defaultModel: merged.defaultModel ?? cfg.defaultModel ?? '',
+    })
+  } catch (error) {
+    throw Object.assign(new Error(String(error?.message ?? error)), { status: 400, code: error?.code ?? 'BRIDGEDECK_CONFIG' })
+  }
+
+  const content = `${JSON.stringify({ ...merged, updatedAt: new Date().toISOString() }, null, 2)}\n`
+  const targets = [settingsFile]
+  if (merged.dataDir && path.resolve(merged.dataDir) !== path.resolve(cfg.dataDir)) {
+    targets.push(path.join(merged.dataDir, 'settings.json'))
+  }
   for (const target of targets) {
     await fsp.mkdir(path.dirname(target), { recursive: true })
     await fsp.writeFile(target, content, 'utf8')
   }
-  return { saved: next, appliedAt: 'next-start', files: targets }
+  return { saved: merged, appliedAt: 'next-start', files: targets }
 }
